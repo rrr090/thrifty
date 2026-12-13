@@ -7,7 +7,7 @@ export async function home(main: HTMLElement) {
   const r2 = s.findings.find((f: any) => f.key === "round2");
   main.append(
     h("div", { class: "hero" },
-      h("span", { class: "pill" }, "VCT 2021-2026 · 418,016 rounds"),
+      h("span", { class: "pill" }, `VCT 2021-2026 · ${s.counts.rounds_all.toLocaleString("en-US")} rounds`),
       h("h1", { style: { marginTop: "12px" } }, "Valorant's economy, solved."),
       h("p", { class: "lead" },
         "Every round starts with a choice: save, force or full buy. Thrifty treats that choice as a two-team game, solves it exactly for every score and bank, and then grades ",
@@ -33,7 +33,7 @@ export async function home(main: HTMLElement) {
       link("#/findings", "All four findings →")),
     h("h2", { style: { margin: "30px 0 12px" } }, "How it works"),
     h("div", { class: "steps" },
-      h("div", {}, h("h3", {}, "Read the rules from the data"), h("p", { class: "muted" }, "Every credit in 21,604 pro rounds is accounted for: wins, the loss streak bonus, kills, plants, and the 1,000-credit rule for survivors of a lost round.")),
+      h("div", {}, h("h3", {}, "Read the rules from the data"), h("p", { class: "muted" }, `Every credit in ${s.scenarios.rounds_read.toLocaleString("en-US")} pro rounds is accounted for: wins, the loss streak bonus, kills, plants, and the 1,000-credit rule for survivors of a lost round.`)),
       h("div", {}, h("h3", {}, "Learn what money buys"), h("p", { class: "muted" }, "A calibrated model turns each team's loadout into a round win chance, and real outcomes say what guns and money each team carries into the next round.")),
       h("div", {}, h("h3", {}, "Solve the whole map"), h("p", { class: "muted" }, "Working back from 13 rounds, each buy phase is solved as a zero-sum game between the two teams: 4 million positions, exact minimax strategies, solved in seconds."))),
   );

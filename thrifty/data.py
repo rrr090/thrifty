@@ -165,6 +165,13 @@ def build(verbose: bool = True) -> pd.DataFrame:
     fin_b = r.groupby(MAP_KEY, sort=False)["round"].transform("max") - fin_a
     ok = (np.maximum(fin_a, fin_b) >= 13) & ((np.abs(fin_a - fin_b) >= 2) | ((fin_a == 13) ^ (fin_b == 13)))
     r = r[ok].copy()
+    # No round may start after the map was already decided (some VLR pages list extra rounds).
+    sa = r.groupby(MAP_KEY, sort=False)["a_won"].cumsum() - r["a_won"]
+    sb = (r["round"] - 1) - sa
+    decided = ((r["round"] <= 24) & (np.maximum(sa, sb) >= 13)) | (
+        (r["round"] > 24) & (np.maximum(sa, sb) >= 13) & (np.abs(sa - sb) >= 2))
+    bad = decided.groupby([r[k] for k in MAP_KEY], sort=False).transform("any")
+    r = r[~bad].copy()
     r["map_A_won"] = (r.groupby(MAP_KEY, sort=False)["a_won"].transform("sum") >
                       (r.groupby(MAP_KEY, sort=False)["round"].transform("max") / 2)).astype(int)
 

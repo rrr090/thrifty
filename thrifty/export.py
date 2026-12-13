@@ -168,7 +168,10 @@ def main() -> None:
     summary["strength_mix"] = strength_shift(a, tab, scen)
     summary["validation"] = json.loads((ROOT / "data" / "validation.json").read_text()) \
         if (ROOT / "data" / "validation.json").exists() else None
-    summary["counts"] = {"rounds_all": int(len(pd.read_parquet(ROOT / "data" / "rounds.parquet", columns=["round"]))),
+    allr = pd.read_parquet(ROOT / "data" / "rounds.parquet", columns=["map_id", "exact_state"] if False else ["map_id", "year", "S_A", "S_B"])
+    late = allr[allr["year"] >= 2023]
+    summary["counts"] = {"rounds_all": int(len(allr)), "maps_all": int(allr["map_id"].nunique()),
+                         "exact_share_2023": round(float((late["S_A"].notna() & late["S_B"].notna()).mean()), 3),
                          "teams": len(cards), "events": len(events)}
     dump(WEB / "summary.json", summary)
     size = sum(p.stat().st_size for p in WEB.rglob("*") if p.is_file())

@@ -2,14 +2,15 @@
 
 Every Valorant round starts with the same question: save, force or full buy? Thrifty treats that question as a two-team zero-sum game, solves it exactly for every score and bank of a map, and grades every buy in five years of pro play against the solution.
 
-**Results (VCT top tier, 75,546 rounds graded):**
+**Results (VCT top tier, 75,526 rounds graded):**
 
 | | |
 |---|---|
-| A team that buys like the solved game beats an equally skilled team that buys like the pros | **55.4% of maps** (±1.5, 4,000 simulated maps) |
-| Same, if force buys are really 20% worse than the model measures | 54.2% |
-| Map win chance the average team gives away per map through buys | **5.9%** |
+| A team that buys like the solved game beats an equally skilled team that buys like the pros | **55.7% of maps** (±1.5, 4,000 simulated maps) |
+| Same, if force buys are really 20% worse than the model measures | 54.9% |
+| Map win chance the average team gives away per map through buys | **5.7%** |
 | Pro buys that were the best available buy | 65% |
+| Best counter to pro buying habits | 56.6% of maps |
 | The single most expensive habit | saving round 2 after a lost pistol (pros save 90%, the solution forces 90%) |
 | Real-data check of that habit: map win rate after forcing vs saving round 2 (first halves) | **47.0% vs 37.4%**, p = 0.013 after controlling for the situation and both teams' strength |
 
@@ -40,7 +41,7 @@ web/ (Vite + TypeScript) ──► the site; src/engine.ts is a line-for-line po
 
 **5. Is the model world realistic?** Playing pro habits against pro habits in the simulator reproduces real VCT: attack round win 51.2% vs 50.9% real, map balance, average loadouts and the mix of buy matchups.
 
-**6. Are the grades real?** Teams whose buy cost more than their opponent's in a round went on to win the map less often than the model expected, with a slope of −1.58 (±0.13) per unit of cost difference. Each finding also gets its own real-data check; the ones the data can't test yet are labelled that way on the site.
+**6. Are the grades real?** Teams whose buy cost more than their opponent's in a round went on to win the map less often than the model expected, with a slope of −1.65 (±0.13) per unit of cost difference. Each finding also gets its own real-data check; the ones the data can't test yet are labelled that way on the site.
 
 ## Run it
 

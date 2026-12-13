@@ -22,6 +22,11 @@ def test_scores_add_up_and_someone_reaches_13():
     final_b = last["score_B"] + (1 - last["a_won"])
     assert (np.maximum(final_a, final_b) >= 13).all()
     assert ((final_a > final_b) == (last["map_A_won"] == 1)).all()
+    # Nobody has 13 before the last round in regulation, and overtime stops at a 2-round lead.
+    early = r[(r["round"] <= 24) & (np.maximum(r["score_A"], r["score_B"]) >= 13)]
+    assert early.empty
+    ot = r[(r["round"] > 24) & ((r["score_A"] - r["score_B"]).abs() >= 2)]
+    assert ot.empty
 
 
 @needs_data

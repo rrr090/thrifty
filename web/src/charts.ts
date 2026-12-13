@@ -21,7 +21,7 @@ export function lineChart(opts: {
   const n = opts.x.length;
   const X = (i: number) => L + (n <= 1 ? 0 : (i / (n - 1)) * (W - L - R));
   const Y = (v: number) => T + (1 - (v - opts.yMin) / (opts.yMax - opts.yMin)) * (H - T - B);
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img" }) as SVGSVGElement;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: W >= 700 ? "chart wide" : "chart", role: "img" }) as SVGSVGElement;
   for (const sh of opts.shade ?? [])
     svg.append(s("rect", { x: X(sh.from) - 4, y: T, width: X(sh.to) - X(sh.from) + 8, height: H - T - B, fill: "rgba(255,255,255,0.035)" }));
   for (const t of opts.yTicks) {
@@ -93,7 +93,7 @@ export function barChart(opts: {
   const band = (W - L - R) / n;
   const bw = Math.min(42, band * 0.7);
   const Y = (v: number) => T + (1 - (v - y0) / (opts.yMax - y0)) * (H - T - B);
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img" });
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: W >= 700 ? "chart wide" : "chart", role: "img" });
   for (const t of opts.yTicks) {
     svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#303030" }));
     const lab = s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end", class: "tick" });

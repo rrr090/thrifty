@@ -12,6 +12,23 @@ export const BUY_HINT = [
 export const BUY_COLOR = ["#1757ac", "#257de0", "#6aabf1", "#b6d5f8"];
 export const TEAM_COLOR = ["#338ced", "#e76624"]; // team A, team B (validated pair)
 
+/** Buys that give the same loadout are one choice: show it under the top buy of the group. */
+export function topOfGroup(i: number, L: number[]): number {
+  let j = i;
+  while (j < 3 && L[j + 1] === L[i]) j++;
+  return j;
+}
+/** Name a buy given the loadouts all four buys would give (ties: the solver keeps the cheapest). */
+export function buyName(i: number, L: number[], short = false): string {
+  const j = topOfGroup(i, L);
+  if (i > 0 && j === 3 && j > i) return "All in";
+  return short ? BUY_SHORT[i] : BUYS[i];
+}
+/** Colour by the loadout you end up with: under 6k / 12k / 19k / more. */
+export function loadoutColor(L: number): string {
+  return BUY_COLOR[L >= 19000 ? 3 : L >= 12000 ? 2 : L >= 6000 ? 1 : 0];
+}
+
 export function h(tag: string, attrs: Record<string, any> = {}, ...kids: (Node | string | null | undefined | false)[]): HTMLElement {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -50,14 +67,18 @@ export function slug(s: string) {
 }
 
 /** Stacked 100% bar for a mix over the four buys, with labels for big enough parts. */
-export function mixBar(mix: number[], opts: { height?: number; labels?: boolean } = {}): HTMLElement {
+export function mixBar(mix: number[], opts: { height?: number; labels?: boolean; L?: number[] } = {}): HTMLElement {
+  const name = (i: number) => (opts.L ? buyName(i, opts.L, true) : BUY_SHORT[i]);
+  const color = (i: number) => (opts.L ? loadoutColor(opts.L[i]) : BUY_COLOR[i]);
   const bar = h("div", { class: "mix", style: { height: `${opts.height ?? 22}px` }, role: "img",
-    "aria-label": mix.map((m, i) => `${BUY_SHORT[i]} ${pct(m)}`).join(", ") });
+    "aria-label": mix.map((m, i) => `${name(i)} ${pct(m)}`).join(", ") });
   mix.forEach((m, i) => {
     if (m < 0.005) return;
-    const seg = h("div", { class: "mix-seg", style: { flex: `${m} 0 0`, background: BUY_COLOR[i], color: i >= 2 ? "#0b0b0b" : "#fff" } },
-      opts.labels !== false && m >= 0.12 ? `${BUY_SHORT[i]} ${pct(m)}` : "");
-    tip(seg, `${BUYS[i]}: ${pct(m, 1)}`);
+    const c = color(i);
+    const dark = c === BUY_COLOR[2] || c === BUY_COLOR[3];
+    const seg = h("div", { class: "mix-seg", style: { flex: `${m} 0 0`, background: c, color: dark ? "#0b0b0b" : "#fff" } },
+      opts.labels !== false && m >= 0.12 ? `${name(i)} ${pct(m)}` : "");
+    tip(seg, `${opts.L ? buyName(i, opts.L) : BUYS[i]}: ${pct(m, 1)}`);
     bar.append(seg);
   });
   return bar;

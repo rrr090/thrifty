@@ -1,5 +1,5 @@
 import { Engine, type Advice } from "../engine";
-import { BUYS, BUY_COLOR, BUY_HINT, BUY_SHORT, credits, h, k, mixBar, legendBuys, pct } from "../ui";
+import { BUYS, BUY_COLOR, BUY_HINT, BUY_SHORT, buyName, credits, h, k, loadoutColor, mixBar, legendBuys, pct } from "../ui";
 
 let enginePromise: Promise<Engine> | null = null;
 export function getEngine() {
@@ -93,21 +93,40 @@ export async function advisorPage(main: HTMLElement) {
     result.replaceChildren(renderAdvice(st, r));
   };
 
+  let upd = () => update();
   const sliders = {
-    you: slider("Your score", 0, 12, 1, st.you, String, (v) => { st.you = v; fixScore(); update(); }),
-    them: slider("Their score", 0, 12, 1, st.them, String, (v) => { st.them = v; fixScore(); update(); }),
-    bank: slider("Your team's credits (all 5 players)", 0, 45000, 100, st.bank, credits, (v) => { st.bank = v; update(); }),
-    gear: slider("Your gear kept from last round (value)", 0, 27000, 100, st.gear, credits, (v) => { st.gear = v; update(); }),
-    obank: slider("Their credits", 0, 45000, 100, st.obank, credits, (v) => { st.obank = v; update(); }),
-    ogear: slider("Their gear kept from last round", 0, 27000, 100, st.ogear, credits, (v) => { st.ogear = v; update(); }),
+    you: slider("Your score", 0, 12, 1, st.you, String, (v) => { st.you = v; fixScore(); upd(); }),
+    them: slider("Their score", 0, 12, 1, st.them, String, (v) => { st.them = v; fixScore(); upd(); }),
+    bank: slider("Your team's credits (all 5 players)", 0, 45000, 100, st.bank, credits, (v) => { st.bank = v; upd(); }),
+    gear: slider("Your gear kept from last round (value)", 0, 27000, 100, st.gear, credits, (v) => { st.gear = v; upd(); }),
+    obank: slider("Their credits", 0, 45000, 100, st.obank, credits, (v) => { st.obank = v; upd(); }),
+    ogear: slider("Their gear kept from last round", 0, 27000, 100, st.ogear, credits, (v) => { st.ogear = v; upd(); }),
   };
   function fixScore() {
     if (st.you + st.them > 23) { st.them = 23 - st.you; sliders.them.set(st.them); }
   }
-  let sideSeg = seg(["Attack", "Defense"], 0, (i) => { st.side = i ? "defense" : "attack"; update(); });
+  let sideSeg = seg(["Attack", "Defense"], 0, (i) => { st.side = i ? "defense" : "attack"; upd(); });
   let lastSel = h("select", { "aria-label": "Last round" }, ...LAST.map((t, i) => h("option", { value: i, selected: i === st.last }, t))) as HTMLSelectElement;
   lastSel.addEventListener("change", () => { st.last = +lastSel.value; update(); });
-  const strSeg = seg(["Underdog (35%)", "Even", "Favourite (65%)"], 1, (i) => { st.strength = i; update(); });
+  // Only offer streaks that can have happened at this score (within the current half).
+  const validLast = () => {
+    const total = st.you + st.them;
+    const inHalf = total < 12 ? total : total - 12;
+    const ok = (i: number) => {
+      const n = i < 3 ? i + 1 : i - 2;
+      const wins = i < 3 ? st.you : st.them;
+      return inHalf >= 1 && n <= inHalf && n <= wins;
+    };
+    [...lastSel.options].forEach((o, i) => (o.disabled = !ok(i)));
+    if (!ok(st.last)) {
+      const first = [...Array(6).keys()].find(ok);
+      if (first !== undefined) { st.last = first; lastSel.value = String(first); }
+    }
+  };
+  const baseUpdate = update;
+  const update2 = () => { validLast(); return baseUpdate(); };
+  upd = update2;
+  const strSeg = seg(["Underdog (35%)", "Even", "Favourite (65%)"], 1, (i) => { st.strength = i; update2(); });
   const sideBox = h("div", { class: "field" }, h("label", {}, "Your side this round"), sideSeg);
   form.append(
     h("div", { class: "controls" },
@@ -122,13 +141,13 @@ export async function advisorPage(main: HTMLElement) {
     presetRow.append(h("button", { class: "btn ghost", type: "button", onclick: () => {
       Object.assign(st, p);
       (Object.keys(sliders) as (keyof typeof sliders)[]).forEach((key) => sliders[key].set((st as any)[key]));
-      const fresh = seg(["Attack", "Defense"], st.side === "attack" ? 0 : 1, (i) => { st.side = i ? "defense" : "attack"; update(); });
+      const fresh = seg(["Attack", "Defense"], st.side === "attack" ? 0 : 1, (i) => { st.side = i ? "defense" : "attack"; update2(); });
       sideSeg.replaceWith(fresh); sideSeg = fresh;
       lastSel.value = String(st.last);
-      update();
+      update2();
     } }, name));
   });
-  update();
+  update2();
 }
 
 function renderAdvice(st: YouState, r: YouAdvice | null): HTMLElement {
@@ -139,8 +158,9 @@ function renderAdvice(st: YouState, r: YouAdvice | null): HTMLElement {
         ? "Everyone starts with 800 credits, so there is no buy decision to solve. Pick a later round."
         : "In overtime both teams get 5,000 credits per player every round, so both full buy."));
   }
-  const best = r.mine.indexOf(Math.max(...r.mine));
-  const mixed = r.mine.filter((p) => p > 0.02).length > 1;
+  const mine = r.mine, theirs = r.theirs;
+  const best = mine.indexOf(Math.max(...mine));
+  const mixed = mine.filter((p) => p > 0.02).length > 1;
   const top = Math.max(...r.vsEq);
   const rows = h("div", { class: "buy-rows" });
   const lo = Math.max(0, Math.min(...r.vsEq) - 0.05), hi = Math.min(1, top + 0.02);
@@ -148,23 +168,25 @@ function renderAdvice(st: YouState, r: YouAdvice | null): HTMLElement {
     const same = i > 0 && r.L[i] === r.L[i - 1];
     const w = ((v - lo) / (hi - lo)) * 100;
     rows.append(h("div", { class: "buy-row" },
-      h("div", {}, h("div", {}, BUYS[i]), h("div", { class: "sub" }, same ? "same as above" : `${k(r.L[i])} loadout · ${k(r.R[i])} left`)),
+      h("div", {}, h("div", {}, BUYS[i]), h("div", { class: "sub" }, same ? "same loadout as above" : `${k(r.L[i])} loadout · ${k(r.R[i])} left`)),
       h("div", { class: "track", title: BUY_HINT[i] }, h("div", { class: "fill", style: { width: `${Math.max(2, w)}%`, background: BUY_COLOR[i] } })),
       h("div", { class: "val" }, pct(v, 1))));
   });
-  const verdict = mixed
-    ? `${BUY_SHORT[best]} (mix)`
-    : BUYS[best];
-  const theirBest = r.theirs.indexOf(Math.max(...r.theirs));
+  const name = buyName(best, r.L);
+  const verdict = mixed ? `${name} (mix)` : name;
+  const theirBest = theirs.indexOf(Math.max(...theirs));
+  const theirName = buyName(theirBest, r.oL);
   return h("div", {},
     h("section", { class: "block" },
       h("div", { class: "verdict" },
-        h("div", {}, h("div", { class: "muted small" }, "Best buy"), h("div", { class: "verdict-main", style: { color: BUY_COLOR[best] === "#1757ac" ? "#6aabf1" : BUY_COLOR[best] } }, verdict)),
+        h("div", {}, h("div", { class: "muted small" }, "Best buy"), h("div", { class: "verdict-main", style: { color: loadoutColor(r.L[best]) === BUY_COLOR[0] ? "#6aabf1" : loadoutColor(r.L[best]) } }, verdict)),
         h("div", {}, h("div", { class: "muted small" }, "Your chance to win the map"), h("div", { class: "verdict-main" }, pct(r.value, 1))),
-        h("div", {}, h("div", { class: "muted small" }, "They will most likely"), h("div", { class: "verdict-main", style: { fontSize: "24px" } }, BUYS[theirBest]))),
+        h("div", {}, h("div", { class: "muted small" }, "Their solved buy"), h("div", { class: "verdict-main", style: { fontSize: "24px" } }, theirName))),
       mixed ? h("p", { class: "note" }, "This spot has no single best buy. If they could predict you, they would punish it, so the solution mixes. Use the mix below as odds: pick the bigger part most of the time.") : null,
-      h("div", { class: "row-label" }, "Your buy (solved mix)"), mixBar(r.mine),
-      h("div", { class: "row-label" }, "Their buy (solved mix)"), mixBar(r.theirs), legendBuys()),
+      h("div", { class: "row-label" }, "Your buy (solved mix)"), mixBar(mine, { L: r.L }),
+      h("div", { class: "row-label" }, "Their buy (solved mix)"), mixBar(theirs, { L: r.oL }), legendBuys(),
+      r.L[1] < r.L[3] && r.L[2] === r.L[3] ? h("p", { class: "small muted" }, `"All in" = spend everything: you can't reach a full buy, so force and full give the same ${k(r.L[3])} loadout.`) : null,
+      h("p", { class: "small muted" }, "Colours show the loadout you end up with: under 6k, 6-12k, 12-19k, 19k and up.")),
     h("section", { class: "block" },
       h("h2", {}, "What each buy is worth"),
       h("p", { class: "muted small" }, "Your chance to win the map with each buy, if they answer with their solved mix and both teams play the rest of the map well."),

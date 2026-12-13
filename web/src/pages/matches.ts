@@ -1,5 +1,5 @@
 import { lineChart } from "../charts";
-import { BUYS, BUY_SHORT, TEAM_COLOR, getJSON, h, k, link, pct } from "../ui";
+import { BUY_SHORT, TEAM_COLOR, buyName, getJSON, h, k, link, pct } from "../ui";
 
 export async function matchesPage(main: HTMLElement) {
   const events: any[] = await getJSON("events.json");
@@ -48,9 +48,9 @@ export async function eventPage(main: HTMLElement, slug: string) {
 }
 
 export async function mapPage(main: HTMLElement, ev: string, idStr: string) {
-  const data = await getJSON(`maps/${ev}.json`);
-  const m = data.maps.find((x: any) => x.id === +idStr);
-  if (!m) { main.append(h("p", {}, "Map not found.")); return; }
+  const data = await getJSON(`maps/${ev}.json`).catch(() => null);
+  const m = data?.maps.find((x: any) => x.id === +idStr);
+  if (!m) { main.append(h("section", { class: "block" }, h("h2", {}, "Map not found"), link("#/matches", "Browse all matches"))); return; }
   const R = m.rounds;
   const teamName = (a: boolean) => (a ? m.A : m.B);
   main.append(link(`#/event/${ev}`, `← ${data.event}`),
@@ -94,7 +94,7 @@ export async function mapPage(main: HTMLElement, ev: string, idStr: string) {
       h("td", {}, h("span", { class: "dot", style: { background: r.w ? TEAM_COLOR[0] : TEAM_COLOR[1] } }), `${teamName(!!r.w)}`, h("div", { class: "small muted" }, how(r.how)))));
   });
   main.append(h("section", { class: "block" }, h("h2", {}, "Every buy, graded"),
-    h("p", { class: "small muted" }, "Cost = map win chance lost compared with the best buy, given how the other team usually buys. ✔ = best buy. Pistol rounds and overtime have no decision to grade. Rounds marked ≈ have estimated gear (VLR did not publish player buys for them)."),
+    h("p", { class: "small muted" }, "Cost = map win chance lost compared with the best buy, given how the other team usually buys. ✔ = best buy, ≈ = within 0.1%. All in = spend everything (force and full give the same loadout). Pistol rounds and overtime have no decision to grade. Rounds marked ≈ have estimated gear (VLR did not publish player buys for them)."),
     h("div", { class: "table-scroll" }, h("table", { class: "data round-table" },
       h("thead", {}, h("tr", {}, h("th", {}, "Rd"), h("th", {}, "Score"), h("th", {}, m.A), h("th", {}, m.B), h("th", {}, "Round won by"))), tbody))));
 }
@@ -110,12 +110,14 @@ function buyCell(r: any, T: "A" | "B", attacking: boolean): HTMLElement {
   const pistol = r.r === 1 || r.r === 13;
   const base = h("div", { class: "small muted" }, pistol ? `${side} · pistol round` : `${side} · ${k(bank)} + ${k(gear)} gear${r.ex ? "" : " ≈"}`);
   if (buy === undefined) return h("td", { class: "buy" }, h("div", {}, `${k(L)} loadout`), base);
-  const good = buy === best || cost < 0.001;
+  const opts = r[`o${T}`] as number[];
+  const same = opts[buy] === opts[best];
   const q = r[`q${T}`] as number[];
   const tipText = q.map((v: number, i: number) => `${BUY_SHORT[i]}: ${pct(v, 1)}`).join(" · ");
   return h("td", { class: "buy", title: `Map win chance with each buy: ${tipText}` },
-    h("div", {}, `${BUYS[buy]} `, h("span", { class: "muted small" }, `(${k(L)})`)),
-    good ? h("div", { class: "badge-good" }, "✔ best buy")
-      : h("div", { class: cost > 0.01 ? "badge-bad" : "badge-warn" }, `✖ ${BUY_SHORT[best]} was better · −${(cost * 100).toFixed(1)}%`),
+    h("div", {}, `${buyName(buy, opts)} `, h("span", { class: "muted small" }, `(${k(L)})`)),
+    buy === best || same ? h("div", { class: "badge-good" }, "✔ best buy")
+      : cost < 0.001 ? h("div", { class: "badge-good" }, `≈ as good as ${buyName(best, opts).toLowerCase()}`)
+      : h("div", { class: cost > 0.01 ? "badge-bad" : "badge-warn" }, `✖ ${buyName(best, opts)} was better · −${(cost * 100).toFixed(1)}%`),
     base);
 }

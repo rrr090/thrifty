@@ -1,4 +1,12 @@
-import { BUYS, BUY_COLOR, BUY_SHORT, h, hideTip, k, legendBuys, moveTip, pct, showTip } from "../ui";
+import { BUY_COLOR, buyName, h, hideTip, k, moveTip, pct, showTip } from "../ui";
+
+// What the solved buy does with the money you have.
+const DECISIONS = ["Save", "Spend part", "Spend it all (or full buy)"];
+const DECISION_COLOR = [BUY_COLOR[0], BUY_COLOR[2], BUY_COLOR[3]];
+function decision(i: number, L: number[]): number {
+  if (L[3] < 6000 || i === 0) return 0;      // broke, or keeping the money
+  return L[i] < L[3] ? 1 : 2;
+}
 import { adviseYou, getEngine, seg, slider, type YouState } from "./advisor";
 
 const SPOTS: [string, Partial<YouState>][] = [
@@ -42,7 +50,8 @@ export async function chartPage(main: HTMLElement) {
       for (const bx of xs) {
         const r = await adviseYou(e, { ...st, bank: bx, obank: oy });
         if (!r) { out.replaceChildren(h("p", {}, "No buy to solve here.")); return; }
-        row.push({ best: r.mine.indexOf(Math.max(...r.mine)), mix: r.mine, value: r.value, L: r.L });
+        const mix = r.mine;
+        row.push({ best: mix.indexOf(Math.max(...mix)), mix, value: r.value, L: r.L });
       }
       cells.push(row);
       if (my !== run) return;
@@ -50,10 +59,10 @@ export async function chartPage(main: HTMLElement) {
     const grid = h("div", { class: "heat", style: { gridTemplateColumns: `repeat(${xs.length}, 1fr)` }, role: "img", "aria-label": "Strategy chart" });
     cells.forEach((row, yi) => row.forEach((c, xi) => {
       const mixed = c.mix.filter((p) => p > 0.02).length > 1;
-      const d = h("div", { style: { background: BUY_COLOR[c.best], opacity: mixed ? "0.75" : "1" } });
+      const d = h("div", { class: mixed ? "mixed" : "", style: { background: DECISION_COLOR[decision(c.best, c.L)] } });
       d.addEventListener("pointerenter", (ev) => showTip(ev as PointerEvent,
-        `You ${k(xs[xi])} · They ${k(ys[yi])}<br><b>${BUYS[c.best]}</b>${mixed ? " (mixed)" : ""}<br>` +
-        c.mix.map((p, i) => (p > 0.005 ? `${BUY_SHORT[i]} ${pct(p)}` : "")).filter(Boolean).join(" · ") +
+        `You ${k(xs[xi])} · They ${k(ys[yi])}<br><b>${buyName(c.best, c.L)}</b> → ${k(c.L[c.best])} loadout${mixed ? " (mixed)" : ""}<br>` +
+        c.mix.map((p, i) => (p > 0.005 ? `${buyName(i, c.L, true)} ${pct(p)}` : "")).filter(Boolean).join(" · ") +
         `<br>Map win ${pct(c.value, 1)}`));
       d.addEventListener("pointermove", (ev) => moveTip(ev as PointerEvent));
       d.addEventListener("pointerleave", hideTip);
@@ -63,12 +72,12 @@ export async function chartPage(main: HTMLElement) {
       ...[0, 7500, 15000, 22500, 30000].map((v) => h("span", {}, k(v))));
     out.replaceChildren(
       h("h2", {}, SPOTS[spot][0]),
-      legendBuys(),
+      h("div", { class: "legend" }, ...DECISIONS.map((n, i) => h("span", {}, h("i", { style: { background: DECISION_COLOR[i] } }), n))),
       h("div", { class: "heat-wrap" },
-        h("div", { style: { display: "flex", flexDirection: "column", justifyContent: "space-between", color: "#9c9c9c", fontSize: "12px", textAlign: "right" } },
-          ...[40000, 30000, 20000, 10000, 0].map((v) => h("span", {}, k(v)))),
-        h("div", {}, grid, xAxis, h("div", { class: "axis-label" }, "Your team's credits →"))),
-      h("p", { class: "small muted", style: { marginTop: "10px" } }, "Up = their credits. Lighter squares are mixed spots where the solution splits between two buys. Light buy rarely shows up: in the solved game it is almost never worth it."));
+        h("div", { class: "heat-y-labels" }, ...[40000, 30000, 20000, 10000, 0].map((v) => h("span", {}, k(v)))),
+        grid),
+      h("div", { style: { paddingLeft: "52px" } }, xAxis, h("div", { class: "axis-label" }, "Your team's credits →")),
+      h("p", { class: "small muted", style: { marginTop: "10px" } }, "Up = their credits. Save = keep the money (or too broke to buy anything). Spend part = a light or force buy while more was possible. Spend it all = everything you have, or a full buy. Hover for the exact buy and loadout. Squares with a white dot are mixed spots where the solution splits between two buys."));
   }
   draw();
 }

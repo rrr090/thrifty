@@ -125,8 +125,11 @@ select, input[type=search] { background: var(--surface-2); color: var(--ink); bo
 
 /* strategy chart */
 .heat { display: grid; gap: 1px; background: var(--page); }
-.heat div { height: 15px; }
-.heat-wrap { display: grid; grid-template-columns: 46px 1fr; gap: 6px; align-items: stretch; }
+.heat div { height: 15px; position: relative; }
+.heat div.mixed::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; }
+.heat-wrap { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.heat-y-labels { display: flex; flex-direction: column; justify-content: space-between; color: #9c9c9c; font-size: 12px; text-align: right; line-height: 1; }
+@media (max-width: 600px) { svg.chart.wide .tick { font-size: 24px; } svg.chart:not(.wide) .tick { font-size: 15px; } .heat div { height: 9px; } }
 .heat-y { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; color: var(--ink-2); font-size: 12px; }
 
 /* replay */

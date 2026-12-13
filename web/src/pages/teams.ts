@@ -29,7 +29,7 @@ export async function teamsPage(main: HTMLElement) {
   };
   const head = h("tr", {}, ...cols.map((c) => h("th", { class: `sort ${c[4] ? "r" : ""}`, onclick: () => { dir = sortKey === c[1] ? -dir : 1; sortKey = c[1]; draw(); } }, c[0])));
   main.append(h("section", { class: "block" }, h("div", { class: "table-scroll" }, h("table", { class: "data" }, h("thead", {}, head), tbody)),
-    h("p", { class: "small muted", style: { marginTop: "10px" } }, `League average: ${(teams.reduce((a, t) => a + t.cost_per_map, 0) / teams.length * 100).toFixed(2)}% per map. All rounds 2021-2026: ${(s.cost_per_team_map * 100).toFixed(2)}%. Click a header to sort.`)));
+    h("p", { class: "small muted", style: { marginTop: "10px" } }, `Average team: ${(teams.reduce((a, t) => a + t.cost_per_map, 0) / teams.length * 100).toFixed(2)}% per map. All rounds 2021-2026: ${(s.cost_per_team_map * 100).toFixed(2)}%. Click a header to sort.`)));
   draw();
 }
 
@@ -42,7 +42,7 @@ export async function teamPage(main: HTMLElement, slug: string) {
   main.append(link("#/teams", "← All teams"), h("h1", { style: { marginTop: "10px" } }, t.team),
     h("p", { class: "muted" }, `Rank ${t.rank} of ${teams.length} for buy decisions · ${t.maps} maps · ${t.rounds.toLocaleString("en-US")} rounds audited (VCT 2023-2026)`),
     h("div", { class: "grid4" },
-      stat(`${(t.cost_per_map * 100).toFixed(2)}%`, "map win chance lost to buys, per map", `${t.vs_league <= 0 ? "better" : "worse"} than average by ${Math.abs(t.vs_league * 100).toFixed(2)} pts`),
+      stat(`${(t.cost_per_map * 100).toFixed(2)}%`, "map win chance lost to buys, per map", `${t.cost_per_map <= league ? "better" : "worse"} than the average team (${(league * 100).toFixed(2)}%) by ${Math.abs((t.cost_per_map - league) * 100).toFixed(2)} pts`),
       stat(pct(t.best_rate), "of buys were the best one"),
       stat(t.round2_force === null ? "–" : pct(t.round2_force), "force round 2 after a lost pistol", `${t.round2_n} times in that spot; the solution forces ~90%`),
       stat(t.bonus_rifles === null ? "–" : pct(t.bonus_rifles), "buy rifles on the bonus round", "the solution says yes most of the time")));
