@@ -68,7 +68,7 @@ npm run build     # static site in web/dist
 
 The site is fully static: `npm run build` puts everything in `web/dist`, which works from any folder (relative paths).
 
-- **GitHub Pages:** `.github/workflows/pages.yml` tests and deploys on every push to `main`. Enable it under Settings → Pages → Source: GitHub Actions. (Pages on a private repository needs a paid GitHub plan.)
+- **GitHub Pages:** `.github/workflows/pages.yml` tests and deploys on every push to `main`. Enable it under Settings → Pages → Source: GitHub Actions, then add the repository variable `DEPLOY_PAGES=true` (Settings → Secrets and variables → Actions → Variables). Pages on a private repository needs a paid GitHub plan.
 - **Netlify / Cloudflare Pages / Vercel:** build command `npm ci && npm run build`, base directory `web`, publish directory `web/dist` (`netlify.toml` included).
 - **Anything else:** upload `web/dist`.
 

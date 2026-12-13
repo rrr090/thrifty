@@ -43,6 +43,8 @@ jobs:
       - run: uv run pytest -q   # data-dependent tests skip without data/
 
   deploy:
+    # Turn on with a repository variable DEPLOY_PAGES=true once Pages is enabled.
+    if: vars.DEPLOY_PAGES == 'true'
     needs: [build, python-tests]
     runs-on: ubuntu-latest
     environment:
