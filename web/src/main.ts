@@ -7,24 +7,26 @@ import { findingsPage } from "./pages/findings";
 import { teamsPage, teamPage } from "./pages/teams";
 import { matchesPage, eventPage, mapPage } from "./pages/matches";
 import { methodPage } from "./pages/method";
+import { playPage } from "./pages/play";
 
 type Page = (main: HTMLElement, ...args: string[]) => void | Promise<void>;
 const routes: [RegExp, Page, string][] = [
   [/^$/, home, ""],
-  [/^advisor$/, advisorPage, "advisor"],
-  [/^chart$/, chartPage, "chart"],
-  [/^findings$/, findingsPage, "findings"],
+  [/^play$/, playPage, "play"],
+  [/^(?:coach|advisor)$/, advisorPage, "coach"],
+  [/^(?:cheatsheet|chart)$/, chartPage, "cheatsheet"],
+  [/^(?:takes|findings)$/, findingsPage, "takes"],
   [/^teams$/, teamsPage, "teams"],
   [/^team\/([^/]+)$/, teamPage, "teams"],
   [/^matches$/, matchesPage, "matches"],
   [/^event\/([^/]+)$/, eventPage, "matches"],
   [/^map\/([^/]+)\/(\d+)$/, mapPage, "matches"],
-  [/^method$/, methodPage, "method"],
+  [/^(?:how|method)$/, methodPage, "how"],
 ];
-const NAV: [string, string][] = [["advisor", "Buy advisor"], ["chart", "Strategy chart"], ["findings", "Findings"],
-  ["teams", "Teams"], ["matches", "Matches"], ["method", "Method"]];
+const NAV: [string, string][] = [["play", "Play"], ["coach", "Coach"], ["cheatsheet", "Cheat sheet"], ["takes", "Hot takes"],
+  ["teams", "Teams"], ["matches", "Replays"], ["how", "How it works"]];
 
-const logo = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#212121"/><rect x="6" y="18" width="4" height="8" rx="1.5" fill="#1757ac"/><rect x="12" y="13" width="4" height="13" rx="1.5" fill="#257de0"/><rect x="18" y="9" width="4" height="17" rx="1.5" fill="#6aabf1"/><rect x="24" y="5" width="4" height="21" rx="1.5" fill="#b6d5f8"/></svg>`;
+const logo = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#f5c542"/><circle cx="16" cy="16" r="11" fill="none" stroke="#1a1405" stroke-width="2" opacity=".35"/><path d="M19.5 11.2a5.5 5.5 0 1 0 0 9.6" fill="none" stroke="#1a1405" stroke-width="3" stroke-linecap="round"/></svg>`;
 
 const app = document.getElementById("app")!;
 const nav = h("nav", { class: "main" }, ...NAV.map(([k, t]) => h("a", { href: `#/${k}`, "data-k": k }, t)));
@@ -33,8 +35,8 @@ app.append(
   h("header", { class: "top" }, h("div", { class: "top-in" }, h("a", { href: "#/", class: "brand", html: `${logo}<span>Thrifty</span>` }), nav)),
   mainEl,
   h("footer", {},
-    h("p", {}, "Thrifty is an independent fan project. It is not made, endorsed or sponsored by Riot Games. Valorant is a trademark of Riot Games, Inc."),
-    h("p", {}, "Round data: VCT 2021-2026 dataset by Ryan Luong on Kaggle (compiled from public match pages). All numbers come from a model; see Method for its limits.")),
+    h("p", {}, "Thrifty is a fan project by a Valorant fan who likes maths a bit too much. Not made, endorsed or sponsored by Riot Games. Valorant is a trademark of Riot Games, Inc."),
+    h("p", {}, "Round data: the VCT 2021-2026 dataset by Ryan Luong on Kaggle. The solver is a model, not gospel: see How it works for what it can and can't know.")),
 );
 
 let token = 0;

@@ -77,12 +77,12 @@ export async function advisorPage(main: HTMLElement) {
   const st: YouState = { you: 0, them: 1, side: "attack", bank: 10400, gear: 0, obank: 16800, ogear: 2000, last: 3, strength: 1 };
   const result = h("div");
   main.append(
-    h("h1", {}, "Buy advisor"),
-    h("p", { class: "muted" }, "Set the situation before a round. The advisor solves the buy phase as a game between both teams, for this exact score and bank, and says what to buy and what each option is worth. It uses the same solved tables as the analysis."),
+    h("div", { class: "kicker" }, "Ask the coach"), h("h1", {}, "What should we buy?"),
+    h("p", { class: "big-line" }, "Set up the round: score, side, both teams' money. The coach solves the buy for this exact spot and tells you what each option is worth. It's the same solver that graded the pros."),
   );
   const presetRow = h("div", { class: "cta", style: { marginTop: "0" } });
   const form = h("section", { class: "block" });
-  main.append(h("div", { class: "row-label" }, "Start from a classic spot"), presetRow, form, result);
+  main.append(h("div", { class: "row-label" }, "Or load a classic spot"), presetRow, form, result);
 
   const e = await getEngine();
   let pending = 0;
@@ -179,20 +179,20 @@ function renderAdvice(st: YouState, r: YouAdvice | null): HTMLElement {
   return h("div", {},
     h("section", { class: "block" },
       h("div", { class: "verdict" },
-        h("div", {}, h("div", { class: "muted small" }, "Best buy"), h("div", { class: "verdict-main", style: { color: loadoutColor(r.L[best]) === BUY_COLOR[0] ? "#6aabf1" : loadoutColor(r.L[best]) } }, verdict)),
+        h("div", {}, h("div", { class: "muted small" }, "Coach says"), h("div", { class: "verdict-main", style: { color: loadoutColor(r.L[best]) === BUY_COLOR[0] ? "#6aabf1" : loadoutColor(r.L[best]) } }, verdict)),
         h("div", {}, h("div", { class: "muted small" }, "Your chance to win the map"), h("div", { class: "verdict-main" }, pct(r.value, 1))),
         h("div", {}, h("div", { class: "muted small" }, "Their solved buy"), h("div", { class: "verdict-main", style: { fontSize: "24px" } }, theirName))),
-      mixed ? h("p", { class: "note" }, "This spot has no single best buy. If they could predict you, they would punish it, so the solution mixes. Use the mix below as odds: pick the bigger part most of the time.") : null,
+      mixed ? h("p", { class: "note" }, "No single right answer here. If you always made the same call, a smart team would read it and punish you, so the coach mixes. Treat the mix as odds.") : null,
       h("div", { class: "row-label" }, "Your buy (solved mix)"), mixBar(mine, { L: r.L }),
       h("div", { class: "row-label" }, "Their buy (solved mix)"), mixBar(theirs, { L: r.oL }), legendBuys(),
       r.L[1] < r.L[3] && r.L[2] === r.L[3] ? h("p", { class: "small muted" }, `"All in" = spend everything: you can't reach a full buy, so force and full give the same ${k(r.L[3])} loadout.`) : null,
       h("p", { class: "small muted" }, "Colours show the loadout you end up with: under 6k, 6-12k, 12-19k, 19k and up.")),
     h("section", { class: "block" },
-      h("h2", {}, "What each buy is worth"),
+      h("h2", {}, "What each buy gets you"),
       h("p", { class: "muted small" }, "Your chance to win the map with each buy, if they answer with their solved mix and both teams play the rest of the map well."),
       rows),
     h("details", { class: "block" },
-      h("summary", {}, "Show the full game table (your map win chance for every pair of buys)"),
+      h("summary", {}, "Nerd stuff: the full game table (your map win chance for every pair of buys)"),
       h("div", { class: "qgrid", style: { marginTop: "12px" } },
         h("div", { class: "hd" }, "You \\ They"), ...BUY_SHORT.map((b) => h("div", { class: "hd" }, b)),
         ...r.table.flatMap((row, i) => [h("div", { class: "hd", style: { textAlign: "left" } }, BUY_SHORT[i]),

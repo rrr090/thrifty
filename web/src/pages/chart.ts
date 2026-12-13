@@ -20,8 +20,8 @@ const SPOTS: [string, Partial<YouState>][] = [
 
 export async function chartPage(main: HTMLElement) {
   const st: YouState = { you: 4, them: 4, side: "attack", bank: 0, gear: 0, obank: 0, ogear: 12000, last: 3, strength: 1 };
-  main.append(h("h1", {}, "Strategy chart"),
-    h("p", { class: "muted" }, "Like a blackjack basic strategy card. You just lost a round, so you carry no gear. Across: your team's credits. Down: their credits. Each square is the buy the solved game picks. Hover a square for the numbers."));
+  main.append(h("div", { class: "kicker" }, "Cheat sheet"), h("h1", {}, "When to save, when to send it"),
+    h("p", { class: "big-line" }, "Blackjack players have a basic strategy card. Here's one for Valorant. You just lost a round, so no guns carried over. Find your money across, theirs up the side, and the square tells you what to do. Hover for details."));
   const controls = h("section", { class: "block" });
   const out = h("section", { class: "block" });
   main.append(controls, out);

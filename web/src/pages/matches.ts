@@ -3,8 +3,8 @@ import { BUY_SHORT, TEAM_COLOR, buyName, getJSON, h, k, link, pct } from "../ui"
 
 export async function matchesPage(main: HTMLElement) {
   const events: any[] = await getJSON("events.json");
-  main.append(h("h1", {}, "Matches"),
-    h("p", { class: "muted" }, "Every audited top-tier map from 2021 to 2026. Open a map to replay its economy round by round, with each team's buy graded."));
+  main.append(h("div", { class: "kicker" }, "Replays"), h("h1", {}, "Rewatch the economy"),
+    h("p", { class: "big-line" }, "Pick any top-tier map from 2021 to 2026 and watch the money: who could afford what, what they bought, what the solver would have bought, and how the chance to win swung round by round."));
   const years = [...new Set(events.map((e) => e.year))];
   let year = years[0];
   const search = h("input", { type: "search", placeholder: "Find a team…", "aria-label": "Find a team" }) as HTMLInputElement;
@@ -30,7 +30,7 @@ export async function matchesPage(main: HTMLElement) {
 
 function mapTable(rows: any[], showEvent = false): HTMLElement {
   return h("div", { class: "table-scroll" }, h("table", { class: "data" },
-    h("thead", {}, h("tr", {}, showEvent ? h("th", {}, "Event") : null, h("th", {}, "Stage"), h("th", {}, "Teams"), h("th", {}, "Map"), h("th", { class: "r" }, "Score"), h("th", { class: "r" }, "Lost to buys"))),
+    h("thead", {}, h("tr", {}, showEvent ? h("th", {}, "Event") : null, h("th", {}, "Stage"), h("th", {}, "Teams"), h("th", {}, "Map"), h("th", { class: "r" }, "Score"), h("th", { class: "r" }, "Thrown in the buy menu"))),
     h("tbody", {}, ...rows.map((m) => h("tr", { class: "click", onclick: () => (location.hash = `#/map/${m.ev}/${m.id}`) },
       showEvent ? h("td", { class: "small" }, m.evName) : null,
       h("td", { class: "small muted" }, `${m.stage} · ${m.match_type}`),
@@ -43,7 +43,7 @@ export async function eventPage(main: HTMLElement, slug: string) {
   const e = events.find((x) => x.slug === slug);
   if (!e) { main.append(h("p", {}, "Event not found."), link("#/matches", "All matches")); return; }
   main.append(link("#/matches", "← All events"), h("h1", { style: { marginTop: "10px" } }, e.name),
-    h("p", { class: "muted" }, `${e.maps} maps. "Lost to buys" adds up the map win chance both teams gave away with their buys.`),
+    h("p", { class: "muted" }, `${e.maps} maps. "Thrown in the buy menu" adds up what both teams gave away with their buys.`),
     h("section", { class: "block" }, mapTable(e.list.map((m: any) => ({ ...m, ev: e.slug })))));
 }
 
@@ -58,8 +58,8 @@ export async function mapPage(main: HTMLElement, ev: string, idStr: string) {
       h("span", { style: { color: TEAM_COLOR[0] } }, m.A), " ", `${m.score[0]}–${m.score[1]}`, " ", h("span", { style: { color: TEAM_COLOR[1] } }, m.B)),
     h("p", { class: "muted" }, `${m.map} · ${m.stage} · ${m.match_type} · ${m.match}. ${m.A} attacked first.`),
     h("div", { class: "grid2" },
-      h("div", { class: "stat" }, h("div", { class: "stat-value", style: { color: TEAM_COLOR[0] } }, `${(m.costA * 100).toFixed(1)}%`), h("div", { class: "stat-label" }, `map win chance ${m.A} gave away with buys`)),
-      h("div", { class: "stat" }, h("div", { class: "stat-value", style: { color: TEAM_COLOR[1] } }, `${(m.costB * 100).toFixed(1)}%`), h("div", { class: "stat-label" }, `map win chance ${m.B} gave away with buys`))));
+      h("div", { class: "stat" }, h("div", { class: "stat-value", style: { color: TEAM_COLOR[0] } }, `${(m.costA * 100).toFixed(1)}%`), h("div", { class: "stat-label" }, `chance to win ${m.A} threw away in the buy menu`)),
+      h("div", { class: "stat" }, h("div", { class: "stat-value", style: { color: TEAM_COLOR[1] } }, `${(m.costB * 100).toFixed(1)}%`), h("div", { class: "stat-label" }, `chance to win ${m.B} threw away in the buy menu`))));
 
   // Win chance line, from A's side, plus the final result.
   const xs = R.map((r: any) => r.r);
@@ -71,7 +71,7 @@ export async function mapPage(main: HTMLElement, ev: string, idStr: string) {
     return `<b>Round ${r.r}</b> · ${r.a}–${r.b}<br>${m.A} to win the map: ${pct(r.V, 1)}<br>` +
       `Loadouts: ${k(r.LA)} vs ${k(r.LB)}<br>Round to ${r.w ? m.A : m.B} (${how(r.how)})`;
   };
-  main.append(h("section", { class: "block" }, h("h2", {}, "Chance to win the map, round by round"),
+  main.append(h("section", { class: "block" }, h("h2", {}, "Who was winning, round by round"),
     h("div", { class: "legend" }, h("span", {}, h("i", { style: { background: TEAM_COLOR[0] } }), `${m.A}'s chance before each round (the rest is ${m.B}'s)`)),
     lineChart({ x: [...xs, "end"], series: [{ name: m.A, color: TEAM_COLOR[0], values: [...V, final] }], yMin: 0, yMax: 1, yTicks: [0, 0.25, 0.5, 0.75, 1],
       yFmt: (v) => `${v * 100}%`, refLine: 0.5, xLabel: "Round", tooltip: lab, shade: xs.length > 12 ? [{ from: 12, to: Math.min(23, xs.length - 1) }] : [] }),
@@ -79,7 +79,7 @@ export async function mapPage(main: HTMLElement, ev: string, idStr: string) {
 
   const top = Math.ceil(Math.max(...R.map((r: any) => Math.max(r.bA + r.gA, r.bB + r.gB))) / 10000) * 10000;
   const ticks = Array.from({ length: top / 10000 + 1 }, (_, i) => i * 10000);
-  main.append(h("section", { class: "block" }, h("h2", {}, "Team worth before each round (credits + gear kept)"),
+  main.append(h("section", { class: "block" }, h("h2", {}, "The money"),
     h("div", { class: "legend" }, h("span", {}, h("i", { style: { background: TEAM_COLOR[0] } }), m.A), h("span", {}, h("i", { style: { background: TEAM_COLOR[1] } }), m.B)),
     lineChart({ x: xs, series: [{ name: m.A, color: TEAM_COLOR[0], values: R.map((r: any) => r.bA + r.gA) }, { name: m.B, color: TEAM_COLOR[1], values: R.map((r: any) => r.bB + r.gB) }],
       yMin: 0, yMax: top, yTicks: ticks, yFmt: (v) => k(v), xLabel: "Round", height: 220,

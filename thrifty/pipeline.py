@@ -10,7 +10,7 @@ STEPS = [
     ["thrifty.data"], ["thrifty.winmodel"], ["thrifty.transitions"],
     ["thrifty.solver", "--delta=0"], ["thrifty.solver", "--delta=-0.16"], ["thrifty.solver", "--delta=0.16"],
     ["thrifty.habits"], ["thrifty.audit"], ["thrifty.findings"], ["thrifty.validate"],
-    ["thrifty.experiments"], ["thrifty.export"], ["thrifty.fixture"],
+    ["thrifty.experiments"], ["thrifty.export"], ["thrifty.quiz"], ["thrifty.fixture"],
 ]
 
 

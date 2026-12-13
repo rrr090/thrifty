@@ -1,6 +1,8 @@
-# Thrifty: Valorant's economy, solved
+# Thrifty: save or force?
 
-Every Valorant round starts with the same question: save, force or full buy? Thrifty treats that question as a two-team zero-sum game, solves it exactly for every score and bank of a map, and grades every buy in five years of pro play against the solution.
+Every Valorant round starts with the same voice-comms argument: save, force or full buy? Thrifty settles it. It turns the buy phase into a game between the two teams, solves that game for every score and bank, and then checks every pro buy since 2021 against the answer.
+
+The site is built to be played with: a **save-or-force quiz** on real pro rounds, a **coach** that solves any spot you type in, a blackjack-style **cheat sheet**, **hot takes** on where pros throw in the buy menu (each checked against real matches), **team report cards** with letter grades, and **replays** of every pro map's economy.
 
 **Results (VCT top tier, 75,526 rounds graded):**
 
