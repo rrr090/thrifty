@@ -62,9 +62,14 @@ export class Engine {
     let p = this.files.get(key);
     if (!p) {
       const name = `${this.base}adv/${strength}/t${String(t).padStart(2, "0")}.bin`;
+      // Raw little-endian uint16 (.bin); hosts that can't serve .bin get the same bytes as base64 JSON.
       p = fetch(name).then(async (r) => {
-        if (!r.ok) throw new Error(`missing ${name}`);
-        return new Uint16Array(await r.arrayBuffer());
+        if (r.ok && !(r.headers.get("content-type") ?? "").includes("text/html")) return new Uint16Array(await r.arrayBuffer());
+        const alt = name.replace(/\.bin$/, ".json");
+        const j = await fetch(alt);
+        if (!j.ok) throw new Error(`missing ${name}`);
+        const bytes = Uint8Array.from(atob((await j.json()).b64), (c) => c.charCodeAt(0));
+        return new Uint16Array(bytes.buffer);
       });
       this.files.set(key, p);
     }
