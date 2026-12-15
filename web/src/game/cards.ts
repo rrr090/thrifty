@@ -1,55 +1,52 @@
-// UI pieces shared by the game pages: player and hero cards, team badges, opponent and map cards.
+// UI pieces shared by the game pages: player cards, tokens, team badges, opponent and map cards.
 import { h } from "../ui";
-import { HERO, PASSIVES, portrait, ROLE_ICON, ULT_TEXT, type Hero, type Role } from "./heroes";
 import { mapSvg } from "./mapview";
+import { avatarSvg, PASSIVES, ROLE_COLOR, ROLE_ICON, ROLE_ULT, ULT_TEXT, type Role } from "./roles";
 import { DIFFICULTY } from "./sim";
 import type { GameMap, Pro, Team } from "./world";
 
-export const roleIcon = (role: Role, color?: string) =>
-  h("span", { class: "role-ic", title: role, style: color ? { color } : undefined, html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROLE_ICON[role]}</svg>` });
+export const roleIcon = (role: Role) =>
+  h("span", { class: "role-ic", title: role, style: { color: ROLE_COLOR[role] }, html: `<svg viewBox="0 0 16 16" aria-hidden="true">${ROLE_ICON[role]}</svg>` });
 
-export function face(id: string, cls = "face", title?: string): HTMLElement {
-  return h("span", { class: cls, title: title ?? HERO[id]?.name, html: portrait(id) });
+/** Round token for a player: team colour and role icon. */
+export function token(role: Role, color: string, cls = "face", title?: string): HTMLElement {
+  return h("span", { class: cls, title, html: avatarSvg(role, color) });
 }
 
-export function traitChip(p: Pro): HTMLElement {
+export function traitChip(p: { trait: Pro["trait"] }): HTMLElement {
   const t = PASSIVES[p.trait];
   return h("span", { class: "chip trait", title: `${t.text}${t.why ? ` (${t.why})` : ""}` }, t.label);
 }
 
-/** A real player: the hero they play is the picture, their name and real stats are the card. */
-export function proCard(p: Pro, opts: { team?: Team; onclick?: () => void; picked?: number | boolean; compact?: boolean; note?: string } = {}): HTMLElement {
-  const x = HERO[p.hero];
-  const tag = opts.onclick ? "button" : "div";
-  const off = x.role !== p.role;
-  const s = p.stats;
-  return h(tag, {
-    class: `hcard pro${opts.picked !== undefined && opts.picked !== false ? " picked" : ""}${opts.compact ? " compact" : ""}`,
-    type: opts.onclick ? "button" : undefined, onclick: opts.onclick,
-    "aria-pressed": opts.onclick ? String(opts.picked !== undefined && opts.picked !== false) : undefined,
-    style: { "--hc": x.look.accent } as any,
-  },
-    h("div", { class: "hc-art", html: portrait(p.hero) },
-      typeof opts.picked === "number" ? h("span", { class: "hc-pick" }, String(opts.picked + 1)) : null,
-      h("span", { class: "hc-hero" }, `on ${x.name}`)),
-    h("div", { class: "hc-body" },
-      h("div", { class: "hc-name" }, h("b", {}, p.name), h("span", { class: "hc-role" }, roleIcon(p.role, x.look.accent), p.role)),
-      opts.compact ? null : h("div", { class: "hc-aim" }, h("span", { class: "muted small" }, "Aim"), h("div", { class: "aimbar" }, h("i", { style: { width: `${Math.max(4, (p.aim - 60) * 2.5)}%` } })), h("b", { class: "small" }, String(p.aim))),
-      h("div", { class: "hc-line" }, traitChip(p)),
-      !opts.compact && s ? h("div", { class: "hc-stats small muted" }, `Rating ${p.rating.toFixed(2)} · ACS ${s.acs} · K/D ${s.kd.toFixed(2)}`) : null,
-      off ? h("div", { class: "small warn" }, `Off-role on ${x.name} (${x.role})`) : null,
-      opts.note ? h("div", { class: "small gold" }, opts.note) : null));
+export function agentPool(p: Pro): HTMLElement | null {
+  const a = p.stats?.agents;
+  if (!a?.length) return null;
+  return h("div", { class: "pool small", title: "Share of their 2026 rounds on each agent" },
+    h("span", { class: "muted" }, "2026: "), a.map(([n, s]) => `${n} ${Math.round(s * 100)}%`).join(" · "));
 }
 
-/** A hero: role, ult and look. Players pick one in agent select. */
-export function heroCard(id: string, opts: { full?: boolean } = {}): HTMLElement {
-  const x: Hero = HERO[id];
-  return h("div", { class: `hcard${opts.full ? " full" : ""}`, style: { "--hc": x.look.accent } as any },
-    h("div", { class: "hc-art", html: portrait(id) }),
+/** A real player. */
+export function proCard(p: Pro, opts: { color?: string; tag?: string; onclick?: () => void; picked?: boolean; compact?: boolean; note?: string } = {}): HTMLElement {
+  const tag = opts.onclick ? "button" : "div";
+  const color = opts.color ?? "#5d6779";
+  const s = p.stats;
+  const ult = ROLE_ULT[p.role];
+  return h(tag, {
+    class: `hcard pro${opts.picked ? " picked" : ""}${opts.compact ? " compact" : ""}`,
+    type: opts.onclick ? "button" : undefined, onclick: opts.onclick,
+    "aria-pressed": opts.onclick ? String(!!opts.picked) : undefined,
+    style: { "--hc": color } as any,
+  },
+    h("div", { class: "pc-art" },
+      h("span", { class: "pc-tok", html: avatarSvg(p.role, color) }),
+      h("div", { class: "pc-handle" }, h("b", {}, p.name), h("span", { class: "tiny" }, opts.tag ?? p.team))),
     h("div", { class: "hc-body" },
-      h("div", { class: "hc-name" }, h("b", {}, x.name), h("span", { class: "hc-role" }, roleIcon(x.role, x.look.accent), x.role)),
-      h("div", { class: "hc-line" }, h("span", { class: "chip ult" }, `Ult: ${x.ult.name}`), opts.full ? h("span", { class: "small" }, `${ULT_TEXT[x.ult.kind]} Charges in ${x.ult.cost} points.`) : null),
-      opts.full ? h("div", { class: "small muted hc-quote" }, `"${x.line}"`) : null));
+      h("div", { class: "hc-name" }, h("span", { class: "hc-role" }, roleIcon(p.role), p.role), traitChip(p)),
+      opts.compact ? null : h("div", { class: "hc-aim" }, h("span", { class: "muted small" }, "Aim"), h("div", { class: "aimbar" }, h("i", { style: { width: `${Math.max(4, (p.aim - 60) * 2.5)}%` } })), h("b", { class: "small" }, String(p.aim))),
+      s ? h("div", { class: "hc-stats small muted" }, `Rating ${p.rating.toFixed(2)} · ACS ${s.acs} · K/D ${s.kd.toFixed(2)}`) : null,
+      opts.compact ? null : agentPool(p),
+      opts.compact ? null : h("div", { class: "small muted", title: ULT_TEXT[ult.kind] }, `Ult: ${ult.name}`),
+      opts.note ? h("div", { class: "small gold" }, opts.note) : null));
 }
 
 export function teamBadge(t: { tag: string; color: string }, big = false): HTMLElement {
@@ -66,8 +63,9 @@ export function opponentCard(t: Team, extra?: Node | null): HTMLElement {
     h("div", { class: "opp-head" }, teamBadge(t, true),
       h("div", {}, h("div", { class: "opp-name" }, t.name),
         h("div", { class: "small muted" }, `${t.region ? `${t.region} · ` : ""}team rating ${t.rating.toFixed(2)}`))),
-    h("div", { class: "opp-roster" }, ...t.players.map((p) => h("div", { class: "opp-p", title: `${p.name}: ${p.role}, ${PASSIVES[p.trait].label}, rating ${p.rating.toFixed(2)}` },
-      face(p.hero, "face md"), h("b", { class: "small" }, p.name), h("span", { class: "tiny muted" }, p.role)))),
+    h("div", { class: "opp-roster" }, ...t.players.map((p) => h("div", {
+      class: "opp-p", title: `${p.name}: ${p.role}, ${PASSIVES[p.trait].label}, rating ${p.rating.toFixed(2)}${p.stats?.agents.length ? `\n2026: ${p.stats.agents.map(([a, s]) => `${a} ${Math.round(s * 100)}%`).join(", ")}` : ""}`,
+    }, token(p.role, t.color, "face md"), h("b", { class: "small" }, p.name), h("span", { class: "tiny muted" }, p.role)))),
     h("div", { class: "small" }, h("b", {}, "Scouting report: "), t.report),
     extra ?? null);
 }

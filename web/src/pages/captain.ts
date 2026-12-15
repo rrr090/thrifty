@@ -1,13 +1,13 @@
 // The match: draft, then every round's buy phase, the round on the map, and the end screen.
 // Game rules live in ../game/sim.ts.
 import { Engine } from "../engine";
-import { face, mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker } from "../game/cards";
-import { HERO, HEROES, PASSIVES, portrait, ULT_TEXT } from "../game/heroes";
+import { mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker, token } from "../game/cards";
+import { PASSIVES, ROLE_ULT, ULT_TEXT } from "../game/roles";
 import { loadLeague, proKey, type League } from "../game/league";
 import { Arena, weaponSvg } from "../game/mapview";
 import {
-  clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rememberHeroes, rosterOf, saveMatch, sign,
-  STAGES, startRun, today, withHeroes, type Mode,
+  clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rosterOf, saveMatch, sign,
+  STAGES, startRun, today, type Mode,
 } from "../game/progress";
 import {
   brief, callKits, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, phase,
@@ -58,32 +58,9 @@ function seg(opts: string[], get: () => number, set: (i: number) => void) {
   return el;
 }
 
-/** Agent select: every player picks a hero. Matching their role is best; off-role costs a little. */
-function agentSelect(players: Pro[], onChange: () => void = () => {}): HTMLElement {
-  const el = h("div", { class: "block" });
-  let open = 0;
-  const draw = () => {
-    const taken = new Set(players.map((p) => p.hero));
-    const p = players[open];
-    el.replaceChildren(
-      h("div", { class: "pick-head" }, h("h2", { style: { margin: 0 } }, "Agent select"),
-        h("span", { class: "muted small" }, "Click a player, then pick the hero they play. Heroes that fit their role work best.")),
-      h("div", { class: "squad-row" }, ...players.map((x, i) => proCard(x, { onclick: () => { open = i; draw(); }, picked: i === open ? true : undefined, compact: true }))),
-      h("div", { class: "hero-pick" },
-        h("div", { class: "small" }, h("b", {}, p.name), ` plays ${p.role}. Pick a hero:`),
-        h("div", { class: "hp-grid" }, ...HEROES.map((x) => {
-          const mine = p.hero === x.id;
-          const busy = taken.has(x.id) && !mine;
-          return h("button", {
-            type: "button", class: `hp${mine ? " on" : ""}${x.role === p.role ? " fit" : ""}`, disabled: busy ? true : undefined,
-            title: `${x.name} (${x.role}) · Ult ${x.ult.name}: ${ULT_TEXT[x.ult.kind]}`, "aria-pressed": String(mine),
-            onclick: () => { players[open] = { ...p, hero: x.id }; draw(); onChange(); },
-          }, h("span", { class: "hp-face", html: portrait(x.id) }), h("span", { class: "hp-name" }, x.name), h("span", { class: "tiny muted" }, x.role));
-        }))),
-    );
-  };
-  draw();
-  return el;
+function rosterBlock(title: string, players: Pro[], t: { color: string; tag: string }): HTMLElement {
+  return h("div", { class: "block" }, h("div", { class: "row-label" }, title),
+    h("div", { class: "squad-row" }, ...players.map((p) => proCard(p, { color: t.color, tag: t.tag }))));
 }
 
 function startBar(label: string, go: () => void): HTMLElement {
@@ -91,16 +68,14 @@ function startBar(label: string, go: () => void): HTMLElement {
 }
 
 function quickSetup(root: HTMLElement, league: League) {
-  const prog = loadProgress();
   const teams = league.teams;
   let usId = localStorage.getItem("thrifty.quick.us") ?? teams[0].id;
   if (!league.byId[usId]) usId = teams[0].id;
   let themId = teams.find((t) => t.id !== usId && t.region === league.byId[usId].region)?.id ?? teams[1].id;
   let mapI = Math.floor(Math.random() * MAPS.length), diff: Difficulty = 1, side = 2;
-  let players = withHeroes(league.byId[usId].players, prog.heroPicks);
   const opp = h("div"), agents = h("div"), maps = h("div", { class: "maps" });
   const drawOpp = () => opp.replaceChildren(opponentCard(league.byId[themId]));
-  const drawAgents = () => agents.replaceChildren(agentSelect(players));
+  const drawAgents = () => agents.replaceChildren(rosterBlock(`Your five: ${league.byId[usId].name}`, league.byId[usId].players, league.byId[usId]));
   const drawMaps = () => maps.replaceChildren(...MAPS.map((m, i) => mapCard(m, { on: i === mapI, onclick: () => { mapI = i; drawMaps(); } })));
   drawOpp(); drawAgents(); drawMaps();
   root.replaceChildren(
@@ -108,7 +83,7 @@ function quickSetup(root: HTMLElement, league: League) {
     h("h1", {}, "Any two teams, any map."),
     h("div", { class: "setup-grid" },
       h("div", { class: "block setup" }, h("div", { class: "row-label" }, "You captain"),
-        teamPicker(teams, () => usId, (id) => { usId = id; players = withHeroes(league.byId[id].players, loadProgress().heroPicks); if (themId === id) themId = teams.find((t) => t.id !== id)!.id; drawAgents(); drawOpp(); }, () => "")),
+        teamPicker(teams, () => usId, (id) => { usId = id; if (themId === id) themId = teams.find((t) => t.id !== id)!.id; drawAgents(); drawOpp(); }, () => "")),
       h("div", { class: "block setup" }, h("div", { class: "row-label" }, "Against"),
         teamPicker(teams, () => themId, (id) => { themId = id; drawOpp(); }, () => usId), opp)),
     agents,
@@ -121,8 +96,7 @@ function quickSetup(root: HTMLElement, league: League) {
           seg(["Attack", "Defense", "Coin flip"], () => side, (i) => (side = i))))),
     startBar("Start the map", () => {
       localStorage.setItem("thrifty.quick.us", usId);
-      rememberHeroes(players);
-      const g = newGame({ difficulty: diff, us: players, team: { ...league.byId[themId], difficulty: diff }, map: MAPS[mapI].id, attackFirst: side === 2 ? undefined : side === 0 });
+      const g = newGame({ difficulty: diff, us: league.byId[usId].players, usTeam: league.byId[usId], team: { ...league.byId[themId], difficulty: diff }, map: MAPS[mapI].id, attackFirst: side === 2 ? undefined : side === 0 });
       run(root, { mode: "quick", g, chances: [] }, league);
     }),
   );
@@ -135,7 +109,7 @@ function circuitIntro(root: HTMLElement, league: League) {
     // Pick the team you'll take through the run.
     let pick = league.teams[Math.min(10, league.teams.length - 1)].id;
     const preview = h("div");
-    const drawPreview = () => preview.replaceChildren(h("div", { class: "squad-row" }, ...withHeroes(league.byId[pick].players, {}).map((p) => proCard(p, { compact: true }))));
+    const drawPreview = () => preview.replaceChildren(h("div", { class: "squad-row" }, ...league.byId[pick].players.map((p) => proCard(p, { color: league.byId[pick].color, tag: league.byId[pick].tag, compact: true }))));
     drawPreview();
     root.replaceChildren(
       h("div", { class: "kicker" }, "Champions run"),
@@ -150,7 +124,7 @@ function circuitIntro(root: HTMLElement, league: League) {
   const team = league.byId[run0.opponents[run0.stage]];
   const mine = league.byId[run0.team];
   const map = MAPS[run0.stage % MAPS.length];
-  const players = withHeroes(rosterOf(league, run0), prog.heroPicks);
+  const players = rosterOf(league, run0);
   let side = 2;
   root.replaceChildren(
     h("div", { class: "kicker" }, `Champions run · ${STAGES[run0.stage]} (${run0.stage + 1} of ${run0.opponents.length})`),
@@ -160,10 +134,9 @@ function circuitIntro(root: HTMLElement, league: League) {
       h("div", { class: "block setup" }, h("div", { class: "row-label" }, "Map"), mapCard(map),
         h("div", { class: "setup-row" }, h("span", { class: "row-label" }, "First half"),
           seg(["Attack", "Defense", "Coin flip"], () => side, (i) => (side = i))))),
-    agentSelect(players),
+    rosterBlock("Your five", players, mine),
     startBar("Start the map", () => {
-      rememberHeroes(players);
-      const g = newGame({ us: players, team, map: map.id, attackFirst: side === 2 ? undefined : side === 0 });
+      const g = newGame({ us: players, usTeam: mine, team, map: map.id, attackFirst: side === 2 ? undefined : side === 0 });
       run(root, { mode: "circuit", g, chances: [] }, league);
     }),
   );
@@ -184,11 +157,11 @@ function dailyIntro(root: HTMLElement, league: League) {
       h("p", { class: "small muted" }, "You can play it again for fun. Only your first run counts.")) : null,
     h("div", { class: "setup-grid" },
       h("div", { class: "block" }, h("div", { class: "row-label" }, `You captain ${d.us.name}`),
-        h("div", { class: "squad-row" }, ...d.players.map((p) => proCard(p, { compact: true }))),
+        h("div", { class: "squad-row" }, ...d.players.map((p) => proCard(p, { color: d.us.color, tag: d.us.tag, compact: true }))),
         h("p", { class: "small muted" }, `You start on ${d.attackFirst ? "attack" : "defense"}.`)),
       h("div", { class: "block" }, opponentCard(d.team), h("div", { style: { marginTop: "12px" } }, mapCard(map)))),
     startBar(done ? "Play again (won't count)" : "Start today's map", () => {
-      const g = newGame({ seed: d.seed, us: d.players, team: d.team, map: d.map, attackFirst: d.attackFirst, difficulty: d.difficulty });
+      const g = newGame({ seed: d.seed, us: d.players, usTeam: d.us, team: d.team, map: d.map, attackFirst: d.attackFirst, difficulty: d.difficulty });
       run(root, { mode: "daily", g, chances: [], date }, league);
     }),
   ].filter((x): x is HTMLElement => !!x));
@@ -275,7 +248,7 @@ function meter(v: number): HTMLElement {
 
 function ultPips(p: Player): HTMLElement {
   const c = ultCost(p);
-  return h("span", { class: `pips${ultReady(p) ? " ready" : ""}`, title: `Ult ${HERO[p.hero].ult.name}: ${p.ult}/${c} points` },
+  return h("span", { class: `pips${ultReady(p) ? " ready" : ""}`, title: `Ult ${ROLE_ULT[p.role].name}: ${p.ult}/${c} points` },
     ...Array.from({ length: c }, (_, i) => h("i", { class: i < p.ult ? "on" : "" })));
 }
 
@@ -296,7 +269,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
     const draw = () => {
       const plan = makePlan(g.us, kits);
       const gr = b.adv ? grade(b, usA, plan.L) : null;
-      const revealed = [...ults].some((i) => HERO[g.us[i].hero].ult.kind === "reveal");
+      const revealed = [...ults].some((i) => ROLE_ULT[g.us[i].role].kind === "reveal");
       const squad = h("div", { class: "squad" }, ...g.us.map((p, i) => playerCard(p, i, plan)));
 
       const tactics = h("div", { class: "tactics" },
@@ -325,8 +298,8 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
       const wsum = w.reduce((s, x) => s + x, 0);
       const enemy = h("div", { class: "intel" },
         h("div", { class: "row-label" }, "Enemy", teamBadge(t)),
-        h("div", { class: "enemy-row" }, ...g.them.map((p) => h("div", { class: "en" }, face(p.hero, "face sm"),
-          h("span", { class: "en-w", html: p.weapon ? weaponSvg(p.weapon) : "" }), ultReady(p) ? h("span", { class: "ult-ready", title: `${p.name}'s ult (${HERO[p.hero].ult.name}) is ready: ${ULT_TEXT[HERO[p.hero].ult.kind]}` }, "ULT") : null))),
+        h("div", { class: "enemy-row" }, ...g.them.map((p) => h("div", { class: "en" }, token(p.role, g.team.color, "face sm", p.name),
+          h("span", { class: "en-w", html: p.weapon ? weaponSvg(p.weapon) : "" }), ultReady(p) ? h("span", { class: "ult-ready", title: `${p.name}'s ult (${ROLE_ULT[p.role].name}) is ready: ${ULT_TEXT[ROLE_ULT[p.role].kind]}` }, "ULT") : null))),
         h("div", {}, h("span", { class: "coin" }), h("b", {}, `${k(read.lo)}–${k(read.hi)}`), h("span", { class: "muted small" }, b.intel ? " in their bank (drone read)" : " in their bank (your guess)")),
         h("div", { class: "small muted" }, ph === "pistol" ? "Everyone starts with 800."
           : `${read.guns} SMG${read.guns === 1 ? "" : "s"} or better kept · ${read.shields} shield${read.shields === 1 ? "" : "s"} kept · ${read.streak ? `lost the last ${read.streak === 1 ? "round" : read.streak}` : "won the last round"}`),
@@ -362,19 +335,19 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
     };
 
     const playerCard = (p: Player, i: number, plan: ReturnType<typeof makePlan>) => {
-      const x = HERO[p.hero];
+      const ult = ROLE_ULT[p.role];
       const ready = ultReady(p);
-      const card = h("div", { class: `pcard${ults.has(i) ? " ulting" : ""}`, style: { "--hc": x.look.accent } as any },
-        h("div", { class: "pc-top" }, face(p.hero, "face lg"),
-          h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(p.role, x.look.accent), p.role, h("span", { class: "tiny muted" }, ` · ${x.name}`)),
+      const card = h("div", { class: `pcard${ults.has(i) ? " ulting" : ""}`, style: { "--hc": g.usTeam.color } as any },
+        h("div", { class: "pc-top" }, token(p.role, g.usTeam.color, "face lg"),
+          h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(p.role), p.role),
             h("span", { class: "chip trait", title: PASSIVES[p.passive].text }, PASSIVES[p.passive].label))),
         h("div", { class: "pc-bank" }, h("span", { class: "coin" }), credits(p.bank)),
         h("div", { class: "small muted pc-kept" }, p.weapon || p.armor ? `Kept: ${gear(p)}` : "Nothing kept"),
         h("div", { class: "pc-ult" }, ultPips(p),
           h("button", { type: "button", class: `ultbtn${ults.has(i) ? " on" : ""}`, disabled: ready ? undefined : true,
-            title: `${x.ult.name}: ${ULT_TEXT[x.ult.kind]}`, "aria-pressed": String(ults.has(i)),
+            title: `${ult.name}: ${ULT_TEXT[ult.kind]}`, "aria-pressed": String(ults.has(i)),
             onclick: () => { if (ults.has(i)) ults.delete(i); else ults.add(i); draw(); } },
-            ready ? (ults.has(i) ? `${x.ult.name}!` : `Use ${x.ult.name}`) : x.ult.name)));
+            ready ? (ults.has(i) ? `${ult.name}!` : `Use ${ult.name}`) : ult.name)));
       if (ph !== "pistol") {
         const btns = h("div", { class: "kits" });
         for (const kit of KITS) {
@@ -428,8 +401,8 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pendin
   const note = (text: string | Node, cls = "") => notes.append(h("div", { class: `rn ${cls}` }, text));
 
   for (const i of pd.hotheads) note(`${g.us[i].name} ignored the call and bought an SMG.`, "warn");
-  for (const i of pd.ultsUs) note(`${g.us[i].name}: ${HERO[g.us[i].hero].ult.name}!`, "gold");
-  for (const i of pd.ultsThem) note(`${g.them[i].name} (${g.team.tag}) pops ${HERO[g.them[i].hero].ult.name}.`, "bad");
+  for (const i of pd.ultsUs) note(`${g.us[i].name}: ${ROLE_ULT[g.us[i].role].name}!`, "gold");
+  for (const i of pd.ultsThem) note(`${g.them[i].name} (${g.team.tag}) pops ${ROLE_ULT[g.them[i].role].name}.`, "bad");
   await wait(250);
   arena.setup();
   await wait(1200);
@@ -499,7 +472,7 @@ function lateCall(box: HTMLElement, g: Game, pd: Pending): Promise<"retake" | "s
     const panel = h("div", { class: "late" },
       h("div", { class: "kicker" }, "Your call"),
       h("div", { class: "late-title" }, `${c.alive}v${c.vs}. ${what}.`),
-      h("div", { class: "late-faces" }, ...alive.map((p) => face(p.hero, "face md"))),
+      h("div", { class: "late-faces" }, ...alive.map((p) => token(p.role, g.usTeam.color, "face md", p.name))),
       h("p", { class: "small" },
         `${c.clutch ? "Your clutch player is still up. " : ""}Retake and you win the round about ${pct(c.r)} of the time; if it fails they die, lose their guns and get the loss bonus. `,
         `Save and you lose the round but keep ${k(guns)} of guns, and they get 1,000 each.`),
@@ -516,7 +489,7 @@ function afterRound(stage: HTMLElement, g: Game, log: RoundLog): Promise<void> {
   return new Promise((resolve) => {
     const box = stage.querySelector(".round") as HTMLElement;
     const rows = log.money.map((m, i) => h("tr", {},
-      h("td", {}, h("span", { class: "who" }, face(m.hero, `face xs${m.alive ? "" : " dead"}`), h("b", {}, m.name))),
+      h("td", {}, h("span", { class: "who" }, token(m.role, g.usTeam.color, `face xs${m.alive ? "" : " dead"}`), h("b", {}, m.name))),
       h("td", { class: "r" }, m.kills ? `${m.kills}` : ""),
       h("td", { class: "r" }, `+${credits(m.after - m.before + m.spent)}`),
       h("td", { class: "r" }, h("b", {}, credits(m.after))),
@@ -569,7 +542,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
   const statTable = (ps: Player[], us: boolean) => h("table", { class: "data kd" },
     h("thead", {}, h("tr", {}, h("th", {}, us ? "Your squad" : g.team.name), h("th", { class: "r" }, "K"), h("th", { class: "r" }, "D"))),
     h("tbody", {}, ...ps.slice().sort((a, b) => b.kills - a.kills).map((p) => h("tr", {},
-      h("td", {}, h("span", { class: "who" }, face(p.hero, "face xs"), p.name)), h("td", { class: "r" }, String(p.kills)), h("td", { class: "r" }, String(p.deaths))))));
+      h("td", {}, h("span", { class: "who" }, token(p.role, us ? g.usTeam.color : g.team.color, "face xs"), p.name)), h("td", { class: "r" }, String(p.kills)), h("td", { class: "r" }, String(p.deaths))))));
 
   stage.replaceChildren(
     h("section", { class: `block end ${won ? "won" : "lost"}` },
@@ -580,7 +553,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
           h("p", { class: "big-line" }, won
             ? (cost < 0.05 ? "Clean win, and your buys were sharp." : "A win's a win. The buys were a bit loose, though.")
             : (cost < 0.05 ? "Your calls were good. Sometimes the rounds just don't fall your way." : "Lost it, and the buy menu didn't help."))),
-        h("div", { class: "mvp" }, face(mvp.hero, "face xl"), h("div", {}, h("div", { class: "kicker" }, "MVP"), h("b", {}, mvp.name), h("div", { class: "small muted" }, `${mvp.kills} kills · ${mvp.deaths} deaths`)))),
+        h("div", { class: "mvp" }, token(mvp.role, g.usTeam.color, "face xl"), h("div", {}, h("div", { class: "kicker" }, "MVP"), h("b", {}, mvp.name), h("div", { class: "small muted" }, `${mvp.kills} kills · ${mvp.deaths} deaths`)))),
       champion ? h("div", { class: "unlock champ" }, h("div", {}, h("div", { class: "kicker" }, "Champions"), h("b", { class: "unlock-name" }, `${league.byId[run!.team].name} win the whole thing.`), h("div", { class: "small" }, "Six matches, six wins. Start a new run with any team from the Circuit page."))) : null,
       ctx.mode === "circuit" && won && run && !champion ? transferWindow(league, g.team) : null,
       ctx.mode === "daily" ? h("div", { class: "daily-done" }, h("pre", { class: "share-text" }, share), shareButton(share),
@@ -635,9 +608,9 @@ function transferWindow(league: League, beaten: Team): HTMLElement {
       h("div", { class: "kicker" }, "Transfer window"),
       done ? h("p", {}, done) : h("p", { class: "small" }, `Sign one player from ${beaten.name}, or keep your five. Pick who comes in, then who leaves.`),
       done ? null : h("div", { class: "row-label" }, `From ${beaten.name}`),
-      done ? null : h("div", { class: "squad-row" }, ...theirs.map((p) => proCard(withHeroes([p])[0], { compact: true, picked: inP === p ? true : undefined, onclick: () => { inP = inP === p ? null : p; draw(); } }))),
+      done ? null : h("div", { class: "squad-row" }, ...theirs.map((p) => proCard(p, { color: beaten.color, tag: beaten.tag, compact: true, picked: inP === p ? true : undefined, onclick: () => { inP = inP === p ? null : p; draw(); } }))),
       done ? null : h("div", { class: "row-label" }, "Your five"),
-      done ? null : h("div", { class: "squad-row" }, ...roster.map((p) => proCard(withHeroes([p])[0], { compact: true, picked: outP === p ? true : undefined, onclick: () => { outP = outP === p ? null : p; draw(); } }))),
+      done ? null : h("div", { class: "squad-row" }, ...roster.map((p) => proCard(p, { color: league.byId[run.team].color, compact: true, picked: outP === p ? true : undefined, onclick: () => { outP = outP === p ? null : p; draw(); } }))),
       done ? null : h("div", { class: "cta" }, h("button", { class: "btn", type: "button", disabled: inP && outP ? undefined : true, onclick: () => {
         if (!inP || !outP) return;
         sign(proKey(inP), proKey(outP));

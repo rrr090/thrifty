@@ -1,8 +1,8 @@
 """Real 2026 rosters for the game: every VCT 2026 team's latest five, with ratings from their stats.
 
 Writes web/public/data/pros.json. Player names, teams and stats are real (VCT 2026 player stats in the
-Kaggle dataset). In the game each player plays one of the site's original heroes; the agents they
-really play are only used here to work out their role, and are not exported.
+Kaggle dataset). Each player's agent pool is exported as a stat
+(share of their 2026 rounds on each agent).
 
     uv run python -m thrifty.pros
 """
@@ -24,11 +24,10 @@ TEAMS_JSON = ROOT / "web" / "public" / "data" / "teams.json"
 
 # Agent classes, used only to derive each player's role.
 CLASS = {
-    "Entry": "Jett Raze Reyna Phoenix Neon Yoru Iso Waylay",
-    "Scout": "Sova Fade Skye Breach KAY/O Gekko Tejo",
-    "Smokes": "Omen Brimstone Viper Astra Harbor Clove",
-    "Anchor": "Killjoy Cypher Chamber Deadlock Vyse Veto",
-    "Support": "Sage",
+    "Duelist": "Jett Raze Reyna Phoenix Neon Yoru Iso Waylay",
+    "Initiator": "Sova Fade Skye Breach KAY/O Gekko Tejo",
+    "Controller": "Omen Brimstone Viper Astra Harbor Clove",
+    "Sentinel": "Killjoy Cypher Chamber Deadlock Vyse Veto Sage",
 }
 ROLE_OF = {a.lower(): r for r, s in CLASS.items() for a in s.split()}
 
@@ -98,6 +97,14 @@ def build() -> dict:
     role = (agents.dropna(subset=["role"]).groupby(["Player", "role"])["Rounds Played"].sum()
             .reset_index().sort_values("Rounds Played").groupby("Player").tail(1).set_index("Player")["role"])
 
+    # Agent pool: share of 2026 rounds on each agent (top three).
+    pool_rounds = agents.groupby(["Player", "Agent"])["Rounds Played"].sum().reset_index()
+    pools = {}
+    for name, grp in pool_rounds.groupby("Player"):
+        tot = grp["Rounds Played"].sum()
+        top = grp.sort_values("Rounds Played", ascending=False).head(3)
+        pools[name] = [[a, round(float(r / tot), 2)] for a, r in zip(top["Agent"], top["Rounds Played"]) if tot > 0]
+
     # Season stats per player (every 2026 event).
     w = allrow["Rounds Played"].fillna(0)
     allrow["rw"] = allrow["Rating"] * w
@@ -121,13 +128,13 @@ def build() -> dict:
         s = stats.loc[name]
         if s.clutches >= 15 and s.clutch >= cl_hi:
             return "clutch"
-        if r == "Entry" and s.fdpr >= fd_hi and s.fkpr / max(s.fdpr, 1e-6) < 1.05:
+        if r == "Duelist" and s.fdpr >= fd_hi and s.fkpr / max(s.fdpr, 1e-6) < 1.05:
             return "hothead"
         if s.fkpr >= fk_hi:
             return "entry"
         if s.hs >= hs_hi:
             return "eco"
-        return {"Entry": "entry", "Scout": "intel", "Smokes": "smoke", "Anchor": "anchor", "Support": "clutch"}[r]
+        return {"Duelist": "entry", "Initiator": "intel", "Controller": "smoke", "Sentinel": "anchor"}[r]
 
     # Real buy habits from the audit (share of force + full buys vs the league).
     habits = {}
@@ -152,7 +159,7 @@ def build() -> dict:
                 "name": name, "role": r, "trait": trait(name, r),
                 "rating": round(float(s.rating), 2), "acs": round(float(s.acs)), "kd": round(float(s.kd), 2),
                 "fkpr": round(float(s.fkpr), 3), "hs": round(float(s.hs), 2), "clutch": round(float(s.clutch), 2),
-                "clutches": int(s.clutches), "rounds": int(s.rounds),
+                "clutches": int(s.clutches), "rounds": int(s.rounds), "agents": pools.get(name, []),
             })
         league = rows[rows["region"] != "International"]["region"]
         region = league.mode().iat[0] if len(league) else "International"

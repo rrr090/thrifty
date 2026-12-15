@@ -1,5 +1,5 @@
-// What the browser remembers: the Champions run, hero picks, daily results, and a map in progress.
-import { assignHeroes, proKey, type League } from "./league";
+// What the browser remembers: the Champions run, daily results, and a map in progress.
+import { proKey, type League } from "./league";
 import { deserialize, mulberry32, serialize, type Difficulty, type Game } from "./sim";
 import { MAPS, type Pro, type Team } from "./world";
 
@@ -13,7 +13,6 @@ export interface Run {
 }
 export interface Progress {
   run: Run | null;
-  heroPicks: Record<string, string>; // pro key -> hero
   record: { w: number; l: number };
   titles: string[];      // teams you won a run with
   daily: Record<string, { score: [number, number]; text: string }>;
@@ -25,7 +24,7 @@ const P = "thrifty.progress.v2", M = "thrifty.match.v2";
 const store = (() => { try { return window.localStorage; } catch { return null; } })();
 
 export function loadProgress(): Progress {
-  const base: Progress = { run: null, heroPicks: {}, record: { w: 0, l: 0 }, titles: [], daily: {} };
+  const base: Progress = { run: null, record: { w: 0, l: 0 }, titles: [], daily: {} };
   try {
     const o = JSON.parse(store?.getItem(P) ?? "null");
     if (o) return { ...base, ...o };
@@ -79,25 +78,6 @@ export function sign(newKey: string, dropKey: string) {
   saveProgress(p);
 }
 
-/** Each player on the hero you last picked for them, or their role's hero. */
-export function withHeroes(players: Pro[], picks: Record<string, string> = loadProgress().heroPicks): Pro[] {
-  const auto = assignHeroes(players.map((p) => p.role));
-  const out = players.map((p, i) => ({ ...p, hero: picks[proKey(p)] ?? auto[i] }));
-  // No two players on the same hero.
-  const seen = new Set<string>();
-  return out.map((p, i) => {
-    if (!seen.has(p.hero)) { seen.add(p.hero); return p; }
-    const free = [auto[i], ...assignHeroes(["Support", "Entry", "Scout", "Smokes", "Anchor"])].find((h) => !seen.has(h)) ?? p.hero;
-    seen.add(free);
-    return { ...p, hero: free };
-  });
-}
-export function rememberHeroes(players: Pro[]) {
-  const p = loadProgress();
-  players.forEach((x) => { p.heroPicks[proKey(x)] = x.hero; });
-  saveProgress(p);
-}
-
 /** Record a finished map. */
 export function recordResult(mode: Mode, g: Game, date?: string, shareText?: string) {
   const p = loadProgress();
@@ -130,7 +110,7 @@ export function dailySetup(date: string, league: League) {
   const them: Team = pool[Math.floor(r() * pool.length)];
   return {
     seed, us, team: them,
-    players: withHeroes(us.players, {}),
+    players: us.players,
     map: MAPS[Math.floor(r() * MAPS.length)].id,
     attackFirst: r() < 0.5,
     difficulty: 1 as Difficulty,

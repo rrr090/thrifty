@@ -1,8 +1,9 @@
 // The game's front pages: title screen, Champions run, league, heroes, how to play.
-import { face, heroCard, mapCard, opponentCard, proCard, teamBadge, teamPicker } from "../game/cards";
-import { HEROES, PASSIVES, portrait, ULT_TEXT } from "../game/heroes";
+import { mapCard, opponentCard, proCard, teamBadge, teamPicker, token } from "../game/cards";
+import { mapSvg } from "../game/mapview";
+import { PASSIVES, ROLE_ULT, ROLES, ULT_TEXT } from "../game/roles";
 import { loadLeague } from "../game/league";
-import { dailyNumber, dailySetup, loadMatch, loadProgress, resetProgress, rosterOf, STAGES, today, withHeroes } from "../game/progress";
+import { dailyNumber, dailySetup, loadMatch, loadProgress, resetProgress, rosterOf, STAGES, today } from "../game/progress";
 import { ATK_TACTICS, DEF_TACTICS, MAP, MAPS, SWING } from "../game/world";
 import { h, link } from "../ui";
 
@@ -17,10 +18,9 @@ export async function hubPage(main: HTMLElement) {
   const runTeam = run ? league.byId[run.team] : null;
   const next = run && run.stage < run.opponents.length ? league.byId[run.opponents[run.stage]] : null;
 
-  const lineup = ["kestrel", "pixel", "juno", "mako", "brick"];
   main.append(
     h("section", { class: "title" },
-      h("div", { class: "title-art" }, ...lineup.map((id, i) => h("div", { class: `ta ta${i}`, html: portrait(id) }))),
+      h("div", { class: "title-map", html: mapSvg(MAP.kiln) }),
       h("div", { class: "title-copy" },
         h("div", { class: "kicker" }, "A tactical captain game · VCT 2026 rosters"),
         h("h1", { class: "title-h" }, "You call the shots."),
@@ -41,8 +41,8 @@ export async function hubPage(main: HTMLElement) {
       h("a", { class: "mode", href: "#/match/daily" },
         h("div", { class: "mode-k" }, `Daily #${dailyNumber(date)}`),
         h("h3", {}, doneToday ? `Today: ${doneToday.score[0]}–${doneToday.score[1]}` : `${daily.us.tag} vs ${daily.team.tag}`),
-        h("p", {}, `Everyone gets the same teams, heroes and seed. Today: ${daily.us.name} vs ${daily.team.name} on ${MAP[daily.map].name}.`),
-        h("div", { class: "mini-faces" }, ...daily.players.map((p) => face(p.hero, "face sm", p.name)))),
+        h("p", {}, `Everyone gets the same teams and seed. Today: ${daily.us.name} vs ${daily.team.name} on ${MAP[daily.map].name}.`),
+        h("div", { class: "mini-faces" }, ...daily.players.map((p) => token(p.role, daily.us.color, "face sm", p.name)))),
       h("a", { class: "mode", href: "#/match/quick" },
         h("div", { class: "mode-k" }, "Quick map"),
         h("h3", {}, "Any two teams"),
@@ -54,7 +54,7 @@ export async function hubPage(main: HTMLElement) {
         h("div", {}, h("b", {}, "Buy"), h("p", { class: "small muted" }, "Each player has their own bank. Buy rifles, force with SMGs, or save. Rich teammates can drop guns for poor ones.")),
         h("div", {}, h("b", {}, "Call the plan"), h("p", { class: "small muted" }, "Hit A, hit B, split, or play slow. On defense: stack a site, spread out, or push mid. Guess their plan and you get the edge.")),
         h("div", {}, h("b", {}, "Watch and react"), h("p", { class: "small muted" }, "Watch the round play out on the map. If it goes wrong, you decide: retake or save the guns."))),
-      h("p", { class: "small muted", style: { margin: "12px 0 0" } }, link("#/rules", "Full rules"), " · ", link("#/league", "All teams and players"), " · ", link("#/heroes", "The heroes"))),
+      h("p", { class: "small muted", style: { margin: "12px 0 0" } }, link("#/rules", "Full rules"), " · ", link("#/league", "All teams and players"), " · ", link("#/roles", "Roles"))),
     h("section", { class: "block lab-teaser" },
       h("div", {}, h("div", { class: "kicker" }, "The Lab"),
         h("p", { style: { margin: 0 } }, "The game runs on a real model of the Valorant economy, solved from VCT pro rounds 2021–2026. Curious how pros actually buy? The Lab has the data.")),
@@ -86,7 +86,7 @@ export async function circuitPage(main: HTMLElement) {
     h("div", { class: "kicker" }, "Champions run"),
     h("h1", { class: "vs-title" }, teamBadge(mine, true), ` ${champion ? `${mine.name}: champions.` : mine.name}`),
     h("div", { class: "block" }, h("div", { class: "row-label" }, "Your five"),
-      h("div", { class: "squad-row" }, ...withHeroes(rosterOf(league, run), prog.heroPicks).map((p) => proCard(p, { compact: true, note: p.team !== mine.name ? `Signed from ${p.team}` : undefined })))),
+      h("div", { class: "squad-row" }, ...rosterOf(league, run).map((p) => proCard(p, { color: mine.color, compact: true, note: p.team !== mine.name ? `Signed from ${p.team}` : undefined })))),
     h("div", { class: "ladder" }, ...run.opponents.map((id, i) => {
       const t = league.byId[id];
       const done = i < run.stage, now = i === run.stage;
@@ -96,7 +96,7 @@ export async function circuitPage(main: HTMLElement) {
         h("div", { class: "rung-body" },
           h("div", { class: "rung-name" }, h("b", {}, t.name), h("span", { class: "small muted" }, `${STAGES[i]} · ${MAPS[i % MAPS.length].name} · rating ${t.rating.toFixed(2)}`)),
           h("div", { class: "small muted" }, t.report),
-          h("div", { class: "mini-faces" }, ...t.players.map((p) => face(p.hero, "face xs", p.name)))),
+          h("div", { class: "mini-faces" }, ...t.players.map((p) => token(p.role, t.color, "face xs", p.name)))),
         now ? link("#/match/circuit", "Play", "btn sm") : done ? h("span", { class: "badge-good" }, "Beaten") : null);
     })),
     h("div", { class: "cta" }, champion ? link("#/match/circuit", "New run", "btn") : null, reset),
@@ -116,7 +116,7 @@ export async function leaguePage(main: HTMLElement) {
     const t = league.byId[pick];
     detail.replaceChildren(h("div", { class: "block" },
       opponentCard(t),
-      h("div", { class: "squad-row", style: { marginTop: "12px" } }, ...t.players.map((p) => proCard(p))),
+      h("div", { class: "squad-row", style: { marginTop: "12px" } }, ...t.players.map((p) => proCard(p, { color: t.color, tag: t.tag }))),
       h("div", { class: "cta" }, h("button", { type: "button", class: "btn sm", onclick: () => { localStorage.setItem("thrifty.quick.us", t.id); location.hash = "#/match/quick"; } }, `Play as ${t.name}`))));
   };
   draw();
@@ -131,15 +131,18 @@ export async function leaguePage(main: HTMLElement) {
   );
 }
 
-export function heroesPage(main: HTMLElement) {
+export function rolesPage(main: HTMLElement) {
   main.append(
-    h("div", { class: "kicker" }, "Heroes"),
-    h("h1", {}, "Twelve heroes to put your players on."),
-    h("p", { class: "big-line" }, "Heroes are this game's own characters. In agent select each player picks one: a hero that matches the player's role works best, off-role costs a little. Ults charge with kills, deaths and plants, and you choose when to use them in the buy phase."),
-    h("div", { class: "hero-gallery" }, ...HEROES.map((x) => heroCard(x.id, { full: true }))),
-    h("section", { class: "block" }, h("h2", {}, "Ults"),
-      h("div", { class: "kv" }, ...Object.entries(ULT_TEXT).flatMap(([kind, text]) => [
-        h("dt", {}, HEROES.filter((x) => x.ult.kind === kind).map((x) => x.ult.name).join(", ")), h("dd", {}, text)]))),
+    h("div", { class: "kicker" }, "Roles"),
+    h("h1", {}, "Four roles, four big plays."),
+    h("p", { class: "big-line" }, "Every player's role comes from the agents they played most in 2026. Each role has one big play that charges with kills, deaths and plants; you choose when to use it in the buy phase."),
+    h("div", { class: "role-grid" }, ...ROLES.map((r) => {
+      const u = ROLE_ULT[r];
+      return h("div", { class: "block role-card" }, token(r, "#3b4252", "face xl"),
+        h("div", {}, h("h2", {}, r), h("div", { class: "chip ult" }, `${u.name} · ${u.cost} points`), h("p", { class: "small", style: { marginTop: "8px" } }, ULT_TEXT[u.kind])));
+    })),
+    h("section", { class: "block" }, h("h2", {}, "Traits"),
+      h("div", { class: "kv" }, ...Object.values(PASSIVES).filter((x) => x.why).flatMap((x) => [h("dt", {}, x.label), h("dd", {}, `${x.text} Given for: ${x.why}.`)]))),
   );
 }
 

@@ -4,12 +4,33 @@ export type Pt = [number, number];
 export interface GameMap {
   id: string; name: string; blurb: string;
   floor: string; wall: string; tint: string;
-  walls: [number, number, number, number][]; // x, y, w, h in a 100 x 64 box
+  walls: [number, number, number, number][]; // x, y, w, h in a 100 x 64 box (cover, or solid blocks on open maps)
+  areas?: [number, number, number, number][]; // walkable rooms and corridors; outside them is solid
+  callouts?: [number, number, string][];
   A: Pt; B: Pt; mid: Pt; atk: Pt; def: Pt;
   laneA: Pt[]; laneB: Pt[]; laneMid: Pt[]; // attacker routes from spawn towards each site / mid
 }
 
 export const MAPS: GameMap[] = [
+  {
+    // An original layout: two sites, long flanks, a courtyard mid with links to both sites.
+    id: "kiln", name: "Kiln", blurb: "A brickworks. Long flanks to both sites, a courtyard mid that links to each.",
+    floor: "#262b35", wall: "#3c4352", tint: "#ffb35c",
+    areas: [
+      [38, 1, 24, 9], [20, 3, 20, 7], [60, 3, 22, 7],          // defender spawn and its two exits
+      [5, 7, 27, 19], [69, 8, 26, 20],                         // A site, B site
+      [45, 9, 10, 16], [39, 23, 22, 19],                       // mid top, courtyard
+      [27, 21, 15, 6], [58, 25, 14, 6],                        // A link, B connector
+      [5, 25, 9, 26], [86, 27, 9, 24],                         // A long, B main
+      [5, 47, 90, 8], [45, 41, 10, 8], [40, 53, 20, 10],       // attacker lobby, mid lane, attacker spawn
+    ],
+    walls: [[13, 12, 4, 4], [22, 17, 5, 3], [8, 20, 3, 4], [78, 12, 4, 5], [87, 20, 4, 3], [72, 22, 3, 3],
+      [48, 30, 4, 4], [42, 36, 3, 3], [56, 26, 3, 3], [27, 49, 6, 3], [67, 49, 6, 3], [8, 36, 3, 4], [89, 38, 3, 4]],
+    callouts: [[18, 9.5, "A Site"], [9.5, 32, "A Long"], [34, 24.5, "A Link"], [50, 40, "Courtyard"], [50, 13, "Mid Top"],
+      [82, 10.5, "B Site"], [90.5, 34, "B Main"], [65, 28.5, "Connector"], [25, 52, "Lobby"], [75, 52, "Lobby"], [50, 6, "Def Spawn"], [50, 61, "Atk Spawn"]],
+    A: [18, 16], B: [83, 18], mid: [50, 32], atk: [50, 58], def: [50, 5],
+    laneA: [[28, 51], [10, 42], [10, 28]], laneB: [[72, 51], [90, 42], [90, 30]], laneMid: [[50, 46], [50, 37], [50, 27]],
+  },
   {
     id: "foundry", name: "Foundry", blurb: "An old steelworks. Two long lanes and a tight mid.",
     floor: "#1d2129", wall: "#353b47", tint: "#f5a142",
@@ -60,12 +81,12 @@ export const SWING: number[][] = [
 
 // ---------- teams ----------
 
-import { HERO, STARTERS, type Passive, type Role } from "./heroes";
+import type { Passive, Role } from "./roles";
 
-/** A player on a squad: a real pro (or a scrim stand-in), the hero they play, and a trait from their stats. */
+/** A player on a squad: a real pro (or a scrim stand-in), their role, and a trait from their stats. */
 export interface Pro {
-  name: string; team: string; role: Role; trait: Passive; rating: number; aim: number; hero: string;
-  stats?: { acs: number; kd: number; fkpr: number; hs: number; clutch: number; clutches: number; rounds: number };
+  name: string; team: string; role: Role; trait: Passive; rating: number; aim: number;
+  stats?: { acs: number; kd: number; fkpr: number; hs: number; clutch: number; clutches: number; rounds: number; agents: [string, number][] };
 }
 
 export interface Team {
@@ -82,7 +103,9 @@ export interface Team {
 
 export const SCRIMS: Team = {
   id: "scrims", name: "Scrim Partners", tag: "SCR", color: "#9aa3b5", region: "",
-  players: STARTERS.slice(0, 5).map((id) => ({ name: HERO[id].name, team: "Scrim Partners", role: HERO[id].role, trait: HERO[id].passive, rating: 1, aim: HERO[id].aim, hero: id })),
+  players: ([["Scrim 1", "Duelist", "hothead", 86], ["Scrim 2", "Duelist", "entry", 84], ["Scrim 3", "Initiator", "intel", 78],
+    ["Scrim 4", "Controller", "smoke", 76], ["Scrim 5", "Sentinel", "clutch", 81]] as [string, Role, Passive, number][])
+    .map(([name, role, trait, aim]) => ({ name, team: "Scrim Partners", role, trait, rating: 1, aim })),
   difficulty: 1, buyBias: 0, habitsReal: false, atk: [1, 1, 1, 1], def: [1, 1, 1, 1], adapt: 0.25,
   report: "No habits worth writing down. Buys like the solver.", rating: 1,
 };

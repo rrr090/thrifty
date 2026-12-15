@@ -6,7 +6,7 @@
 // Pure logic, no DOM: tests/sim.test.ts plays thousands of maps with it.
 
 import { Engine, type Advice, type Situation } from "../engine";
-import { HERO, type Passive, type Role } from "./heroes";
+import { ROLE_ULT, type Passive, type Role } from "./roles";
 import { MAPS, SCRIMS, SWING, type Pro, type Team } from "./world";
 
 export const WEAPONS = [
@@ -31,7 +31,7 @@ export const TEAM_CALLS = ["Save", "Eco", "Force", "Full buy"];
 const RULES = { win: 3000, loss: [1900, 2400, 2900], survivor: 1000, kill: 200, plant: 300 };
 
 export interface Player {
-  hero: string; name: string; aim: number; passive: Passive; role: Role;
+  name: string; aim: number; passive: Passive; role: Role;
   bank: number; weapon: number; armor: number;
   kills: number; deaths: number; ult: number;
 }
@@ -59,6 +59,7 @@ export interface Game {
   usFirstAttack: boolean;
   map: string;
   team: Team;
+  usTeam: { name: string; tag: string; color: string };
   us: Player[];
   them: Player[];
   usStreak: number;   // our losses in a row
@@ -74,11 +75,11 @@ export interface Game {
 }
 
 const makePlayer = (p: Pro): Player => ({
-  hero: p.hero, name: p.name, aim: p.aim, passive: p.trait, role: p.role,
+  name: p.name, aim: p.aim, passive: p.trait, role: p.role,
   bank: 800, weapon: 0, armor: 0, kills: 0, deaths: 0, ult: 0,
 });
 
-export function newGame(opts: { difficulty?: Difficulty; attackFirst?: boolean; seed?: number; us?: Pro[]; team?: Team; map?: string } = {}): Game {
+export function newGame(opts: { difficulty?: Difficulty; attackFirst?: boolean; seed?: number; us?: Pro[]; usTeam?: Game["usTeam"]; team?: Team; map?: string } = {}): Game {
   const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
   const rng = mulberry32(seed);
   const team = opts.team ?? SCRIMS;
@@ -88,6 +89,7 @@ export function newGame(opts: { difficulty?: Difficulty; attackFirst?: boolean; 
     usFirstAttack: opts.attackFirst ?? rng() < 0.5,
     map: opts.map ?? MAPS[0].id,
     team,
+    usTeam: opts.usTeam ?? { name: "You", tag: "YOU", color: "#338ced" },
     us: (opts.us ?? SCRIMS.players).map(makePlayer),
     them: team.players.map(makePlayer),
     usStreak: 0, themStreak: 0,
@@ -144,7 +146,7 @@ export const kitValue = (p: Player, k: Kit) => WEAPONS[heldWeapon(p, k)].value +
 export const carried = (p: Player) => WEAPONS[p.weapon].value + p.armor;
 export const bankOf = (ps: Player[]) => ps.reduce((s, p) => s + p.bank, 0);
 export const gearOf = (ps: Player[]) => ps.reduce((s, p) => s + carried(p), 0);
-export const ultCost = (p: Player) => HERO[p.hero].ult.cost;
+export const ultCost = (p: Player) => ROLE_ULT[p.role].cost;
 export const ultReady = (p: Player) => p.ult >= ultCost(p);
 
 /** How much a player's loadout is worth in a fight, relative to its price. */
@@ -152,11 +154,10 @@ export function playerMult(p: Player, k: Kit, ctx?: { attack: boolean; ph: Phase
   let m = 1 + (p.aim - 81) / 120;
   if (p.passive === "sniper" && heldWeapon(p, k) === 4) m += 0.1;
   if (ctx) {
-    if (HERO[p.hero].role !== p.role) m -= 0.03; // off-role
     if (p.passive === "entry" && ctx.attack) m += 0.08;
     if (p.passive === "anchor" && !ctx.attack) m += 0.08;
     if (p.passive === "eco" && ctx.ph !== "pistol" && heldWeapon(p, k) <= 1) m += 0.25;
-    if (ctx.ult && HERO[p.hero].ult.kind === "power") m += 0.3;
+    if (ctx.ult && ROLE_ULT[p.role].kind === "power") m += 0.3;
   }
   return m;
 }
@@ -354,7 +355,7 @@ export interface Pending {
   events: Ev[];   // up to the late call
   preUs: boolean[]; preThem: boolean[]; // alive before the enemy's late call
 }
-export interface Money { name: string; hero: string; before: number; spent: number; after: number; why: string; alive: boolean; kills: number; weapon: number; armor: number }
+export interface Money { name: string; role: Role; before: number; spent: number; after: number; why: string; alive: boolean; kills: number; weapon: number; armor: number }
 export interface RoundLog {
   round: number; usAttack: boolean; phase: Phase;
   usBuy: string; usL: number; themBuy: string; themL: number;
@@ -459,7 +460,7 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
   // Ults. The enemy pops theirs on real buys.
   const ultsUs = (orders?.ults ?? []).filter((i) => g.us[i] && ultReady(g.us[i]));
   const ultsThem = themCall >= 2 || ph !== "normal" ? [...g.them.keys()].filter((i) => ultReady(g.them[i])) : [];
-  const has = (ps: Player[], ults: number[], kind: string) => ults.some((i) => HERO[ps[i].hero].ult.kind === kind);
+  const has = (ps: Player[], ults: number[], kind: string) => ults.some((i) => ROLE_ULT[ps[i].role].kind === kind);
   ultsUs.forEach((i) => { g.us[i].ult = 0; });
   ultsThem.forEach((i) => { g.them[i].ult = 0; });
 
@@ -521,7 +522,7 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
   // A revive ult keeps one more player up on the losing side.
   const revives: Ev[] = [];
   const revive = (alive: boolean[], ps: Player[], ults: number[], us: boolean) => {
-    const by = ults.find((i) => HERO[ps[i].hero].ult.kind === "revive");
+    const by = ults.find((i) => ROLE_ULT[ps[i].role].kind === "revive");
     if (by === undefined) return alive;
     const dead = [...alive.keys()].filter((i) => !alive[i]);
     if (!dead.length) return alive;
@@ -568,7 +569,7 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
   if (won && nt > 0) {
     // The enemy's own late call.
     const clutch = g.them.some((p, i) => themAlive[i] && p.passive === "clutch");
-    const r = clamp(retakeChance(nt, nu, clutch) + (ultsThem.some((i) => HERO[g.them[i].hero].ult.kind === "revive") ? 0.15 : 0), 0, 0.75);
+    const r = clamp(retakeChance(nt, nu, clutch) + (ultsThem.some((i) => ROLE_ULT[g.them[i].role].kind === "revive") ? 0.15 : 0), 0, 0.75);
     const tried = r >= AI_RETAKE;
     const ok = tried && rng() < r;
     pd.aiCall = { alive: nt, vs: nu, r, tried, won: ok };
@@ -576,7 +577,7 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
     else if (tried) pd.themAlive = themAlive.map(() => false);
   } else if (!won && nu > 0) {
     const clutch = g.us.some((p, i) => usAlive[i] && p.passive === "clutch");
-    const r = clamp(retakeChance(nu, nt, clutch) + (ultsUs.some((i) => HERO[g.us[i].hero].ult.kind === "revive") ? 0.15 : 0), 0, 0.75);
+    const r = clamp(retakeChance(nu, nt, clutch) + (ultsUs.some((i) => ROLE_ULT[g.us[i].role].kind === "revive") ? 0.15 : 0), 0, 0.75);
     pd.call = { alive: nu, vs: nt, r, usAttack, planted, clutch };
   }
   return pd;
@@ -606,7 +607,7 @@ function settle(players: Player[], plan: Plan, won: boolean, alive: boolean[], k
     else if (alive[i]) { after += RULES.survivor; why = "survived a lost round"; }
     else { after += RULES.loss[Math.min(streakBefore, 2)]; why = "loss bonus"; }
     after += kills[i] * RULES.kill + (plant ? RULES.plant : 0) + bonus;
-    return { name: p.name, hero: p.hero, before: p.bank, spent: plan.pay[i], after: Math.min(after, CAP), why, alive: alive[i], kills: kills[i], weapon: nextWeapon[i], armor: nextArmor[i] };
+    return { name: p.name, role: p.role, before: p.bank, spent: plan.pay[i], after: Math.min(after, CAP), why, alive: alive[i], kills: kills[i], weapon: nextWeapon[i], armor: nextArmor[i] };
   });
 }
 
@@ -648,7 +649,7 @@ export function finishRound(g: Game, _engine: Engine, pd: Pending, decision: "re
   [...g.us, ...g.them].forEach((p) => { p.ult = Math.min(p.ult, ultCost(p)); });
 
   const bonus = (ps: Player[], ults: number[]) =>
-    (ps.some((p) => p.passive === "bank") ? 100 : 0) + (ults.some((i) => HERO[ps[i].hero].ult.kind === "payday") ? 500 : 0);
+    (ps.some((p) => p.passive === "bank") ? 100 : 0) + (ults.some((i) => ROLE_ULT[ps[i].role].kind === "payday") ? 500 : 0);
   const money = settle(g.us, pd.plan, won, usAlive, usKills, g.usStreak, pd.planted && pd.usAttack, pd.rhoUs, flipped, bonus(g.us, pd.ultsUs));
   const tMoney = settle(g.them, pd.themPlan, !won, themAlive, themKills, g.themStreak, pd.planted && !pd.usAttack, pd.rhoThem, flipped, bonus(g.them, pd.ultsThem));
   const apply = (ps: Player[], ms: Money[]) => ps.forEach((p, i) => {

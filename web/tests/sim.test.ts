@@ -70,11 +70,11 @@ describe("captain mode", () => {
     expect(league.teams.length).toBeGreaterThan(40);
     for (const t of league.teams) {
       expect(t.players).toHaveLength(5);
-      expect(new Set(t.players.map((p) => p.hero)).size).toBe(5);
+      for (const p of t.players) expect(["Duelist", "Initiator", "Controller", "Sentinel"]).toContain(p.role);
     }
     for (let i = 0; i < 12; i++) {
       const us = league.teams[(i * 5) % league.teams.length], team = league.teams[(i * 7 + 3) % league.teams.length];
-      for (const map of ["foundry", "lagoon", "citadel"]) await playMap(500 + i * 7 + map.length, solverBot, 1, undefined, { us: us.players, team, map });
+      for (const map of ["kiln", "foundry", "lagoon", "citadel"]) await playMap(500 + i * 7 + map.length, solverBot, 1, undefined, { us: us.players, team, map });
     }
   });
 

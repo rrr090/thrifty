@@ -588,3 +588,24 @@ button.hcard.compact.picked, .squad-row .hcard.picked { border-color: var(--gold
 @media (max-width: 640px) { .opp-roster { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .squad-row .hcard.pro .hc-line, .squad-row .hcard.pro .hc-aim { display: grid; }
 .squad-row .hcard.pro .hc-line .chip { justify-self: start; }
+
+/* players as team tokens */
+.pc-art { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px; background: linear-gradient(135deg, color-mix(in srgb, var(--hc) 45%, #12151c), #12151c 75%); min-height: 76px; }
+.pc-tok { width: 48px; height: 48px; flex: none; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px rgba(255,255,255,.15); }
+.pc-tok svg { width: 100%; height: 100%; display: block; }
+.pc-handle { display: grid; min-width: 0; }
+.pc-handle b { font: 700 20px/1.1 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-handle .tiny { color: #d5d9e1; opacity: .8; }
+.hcard.compact .pc-art { min-height: 60px; padding: 9px; }
+.hcard.compact .pc-tok { width: 38px; height: 38px; }
+.hcard.compact .pc-handle b { font-size: 16px; }
+.hcard .hc-name { align-items: center; }
+.pool { line-height: 1.35; }
+.title-map { border-radius: 18px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+.title-map svg { width: 100%; display: block; }
+.role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .role-grid { grid-template-columns: 1fr; } }
+.role-card { display: flex; gap: 16px; align-items: flex-start; margin: 0; }
+.role-card h2 { margin-bottom: 6px; }
+.lo-name { font: 600 9.5px var(--display); color: var(--ink-2); max-width: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tok-name { font-size: 11px; }

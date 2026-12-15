@@ -1,11 +1,13 @@
 // The top-down round view: a map, ten hero tokens, tracers, the spike and a kill feed.
 import { h } from "../ui";
-import { HERO, portrait } from "./heroes";
-import type { Game, Pending } from "./sim";
+import { avatarSvg, ROLE_ULT } from "./roles";
+import type { Game, Pending, Player } from "./sim";
 import { heldWeapon, WEAPONS } from "./sim";
 import { MAP, type GameMap, type Pt } from "./world";
 
 const H = 64; // map box is 100 x 64
+// On the map, sides beat team colours: you are always blue, they are always orange.
+const SIDE = { us: "#2f7fd6", them: "#d9622a" };
 
 export const WEAPON_ICON = [
   "M6 4 H20 V8 H13 L11 13 H7 L8 8 H6 Z",
@@ -27,6 +29,19 @@ export function mapSvg(m: GameMap, opts: { labels?: boolean } = {}): string {
   const grid = Array.from({ length: 9 }, (_, i) => `<line x1="${(i + 1) * 10}" y1="0" x2="${(i + 1) * 10}" y2="${H}" stroke="#fff" stroke-opacity=".025" stroke-width=".3"/>`).join("")
     + Array.from({ length: 6 }, (_, i) => `<line x1="0" y1="${(i + 1) * 10}" x2="100" y2="${(i + 1) * 10}" stroke="#fff" stroke-opacity=".025" stroke-width=".3"/>`).join("");
   const spawn = (p: Pt, c: string) => `<rect x="${p[0] - 7}" y="${p[1] - 3}" width="14" height="6" rx="2" fill="${c}" opacity=".12"/>`;
+  if (m.areas) {
+    // Rooms and corridors on solid ground: reads like a real tactical map.
+    const areas = m.areas.map(([x, y, w, hh]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx=".8" fill="${m.floor}"/>`).join("");
+    const edges = m.areas.map(([x, y, w, hh]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx=".8" fill="none" stroke="#5b6476" stroke-width=".9"/>`).join("");
+    const callouts = (m.callouts ?? []).map(([x, y, t]) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="1.9" font-weight="600" fill="#fff" opacity=".42" font-family="Inter, sans-serif" letter-spacing=".05">${t.toUpperCase()}</text>`).join("");
+    const plant = (p: Pt) => `<rect x="${p[0] - 5}" y="${p[1] - 4}" width="10" height="8" rx="1" fill="${m.tint}" opacity=".13" stroke="${m.tint}" stroke-opacity=".55" stroke-width=".35" stroke-dasharray="1 .8"/>`;
+    const letter = (p: Pt, n: string) => `<text x="${p[0]}" y="${p[1] + 2.4}" text-anchor="middle" font-size="7" font-weight="700" fill="${m.tint}" opacity=".5" font-family="Chakra Petch, sans-serif">${n}</text>`;
+    return `<svg viewBox="0 0 100 ${H}" preserveAspectRatio="xMidYMid meet" class="map-bg" aria-hidden="true">
+      <rect width="100" height="${H}" rx="3" fill="#0d1016"/>${edges}${areas}${grid}
+      ${spawn(m.atk, "#e76624")}${spawn(m.def, "#338ced")}
+      ${plant(m.A)}${plant(m.B)}${letter(m.A, "A")}${letter(m.B, "B")}${walls}${callouts}
+    </svg>`;
+  }
   return `<svg viewBox="0 0 100 ${H}" preserveAspectRatio="xMidYMid meet" class="map-bg" aria-hidden="true">
     <rect width="100" height="${H}" rx="3" fill="${m.floor}"/>${grid}
     ${lane(m.laneA)}${lane(m.laneB)}${lane(m.laneMid)}
@@ -64,7 +79,7 @@ export class Arena {
     const atkSpawn = this.m.atk, defSpawn = this.m.def;
     const mk = (us: boolean) => (us ? g.us : g.them).map((p, i) => {
       const el = h("div", { class: `tok ${us ? "us" : "them"}`, title: p.name },
-        h("div", { class: "tok-face", html: portrait(p.hero, { bg: false }) }),
+        h("div", { class: "tok-face", html: avatarSvg(p.role, us ? SIDE.us : SIDE.them) }),
         h("span", { class: "tok-name" }, p.name));
       const atk = us === pd.usAttack;
       const tok: Tok = { el, pos: around(atk ? atkSpawn : defSpawn, i, 1.1), alive: true, us, i };
@@ -147,10 +162,12 @@ export class Arena {
     v.el.classList.add("dead");
     const kp = (usKiller ? this.g.us : this.g.them)[killer], vp = (usKiller ? this.g.them : this.g.us)[victim];
     this.feed.prepend(h("li", { class: usKiller ? "us" : "them" },
-      h("span", { class: "kf-face", html: portrait(kp.hero, { bg: false }) }), h("b", {}, kp.name),
+      h("span", { class: "kf-face", html: this.av(kp, usKiller) }), h("b", {}, kp.name),
       h("span", { class: "kf-w", html: weaponSvg(weapon) }),
-      h("span", { class: "kf-face dead", html: portrait(vp.hero, { bg: false }) }), h("span", {}, vp.name)));
+      h("span", { class: "kf-face dead", html: this.av(vp, !usKiller) }), h("span", {}, vp.name)));
   }
+
+  private av(p: Player, us: boolean) { return avatarSvg(p.role, us ? SIDE.us : SIDE.them); }
 
   plant(usPlanted: boolean, by: number) {
     const site = this.sitePt();
@@ -164,7 +181,7 @@ export class Arena {
 
   revive(us: boolean, who: number, by: number) {
     const ps = us ? this.g.us : this.g.them;
-    this.say(`${ps[by].name}'s ${HERO[ps[by].hero].ult.name}: ${ps[who].name} is back up`);
+    this.say(`${ps[by].name}'s ${ROLE_ULT[ps[by].role].name}: ${ps[who].name} is back up`);
   }
 
   end(kind: string, usWon: boolean) {
@@ -186,8 +203,9 @@ export class Arena {
       ...(us ? g.us : g.them).map((p, i) => {
         const kit = (us ? pd.plan : pd.themPlan).kits[i];
         const ult = (us ? pd.ultsUs : pd.ultsThem).includes(i);
-        return h("div", { class: `lo${ult ? " ult" : ""}`, title: `${p.name}: ${WEAPONS[heldWeapon(p, kit)].name}${ult ? ` · ${HERO[p.hero].ult.name}` : ""}` },
-          h("span", { class: "lo-face", html: portrait(p.hero, { bg: false }) }),
+        return h("div", { class: `lo${ult ? " ult" : ""}`, title: `${p.name}: ${WEAPONS[heldWeapon(p, kit)].name}${ult ? ` · ${ROLE_ULT[p.role].name}` : ""}` },
+          h("span", { class: "lo-face", html: avatarSvg(p.role, us ? SIDE.us : SIDE.them) }),
+          h("span", { class: "lo-name" }, p.name),
           h("span", { class: "lo-w", html: weaponSvg(heldWeapon(p, kit)) }));
       }));
     return h("div", { class: "loadouts" }, row(true), row(false));

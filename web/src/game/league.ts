@@ -1,38 +1,19 @@
 // The real 2026 league: every VCT team's latest five (data/pros.json), turned into game teams.
-// Names, teams, roles and stats are real. Aim comes from each player's 2026 rating. Buy habits come
+// Names, teams, roles, stats and agent pools are real. Aim comes from each player's 2026 rating. Buy habits come
 // from the team's real 2026 buys where we have them. Plan habits (which site they like) are made up.
 import { getJSON } from "../ui";
-import type { Passive, Role } from "./heroes";
+import type { Passive, Role } from "./roles";
 import { mulberry32 } from "./sim";
 import { ATK_TACTICS, DEF_TACTICS, type Pro, type Team } from "./world";
 
-interface RawPlayer { name: string; role: Role; trait: Passive; rating: number; acs: number; kd: number; fkpr: number; hs: number; clutch: number; clutches: number; rounds: number }
+interface RawPlayer { name: string; role: Role; trait: Passive; rating: number; acs: number; kd: number; fkpr: number; hs: number; clutch: number; clutches: number; rounds: number; agents: [string, number][] }
 interface RawTeam { name: string; tag: string; color: string; region: string; rating: number; buyBias: number; habitsReal: boolean; players: RawPlayer[] }
 export interface RawLeague { season: number; source: string; teams: RawTeam[] }
 
 export interface League { teams: Team[]; byId: Record<string, Team>; pros: Record<string, Pro> }
 
-/** The hero each role plays by default; duplicates on a team take the next one. */
-export const ROLE_HEROES: Record<Role, string[]> = {
-  Entry: ["kestrel", "ember", "sable"],
-  Scout: ["pixel", "rook"],
-  Smokes: ["brick", "quill"],
-  Anchor: ["mako", "bastion"],
-  Support: ["juno", "nyx", "tally"],
-};
-const ALL_HEROES = Object.values(ROLE_HEROES).flat();
-
 export const aimFromRating = (r: number) => Math.round(Math.max(60, Math.min(100, 81 + (r - 0.99) * 110)));
 export const teamId = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team";
-
-export function assignHeroes(roles: Role[]): string[] {
-  const used = new Set<string>();
-  return roles.map((r) => {
-    const pick = [...ROLE_HEROES[r], ...ROLE_HEROES.Support, ...ALL_HEROES].find((id) => !used.has(id))!;
-    used.add(pick);
-    return pick;
-  });
-}
 
 const lc = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
 
@@ -46,10 +27,9 @@ export function leagueFrom(raw: RawLeague): League {
   const n = raw.teams.length;
   const ranked = raw.teams.slice().sort((a, b) => b.rating - a.rating);
   const teams = raw.teams.map((t): Team => {
-    const heroes = assignHeroes(t.players.map((p) => p.role));
-    const players: Pro[] = t.players.map((p, i) => ({
-      name: p.name, team: t.name, role: p.role, trait: p.trait, rating: p.rating, aim: aimFromRating(p.rating), hero: heroes[i],
-      stats: { acs: p.acs, kd: p.kd, fkpr: p.fkpr, hs: p.hs, clutch: p.clutch, clutches: p.clutches, rounds: p.rounds },
+    const players: Pro[] = t.players.map((p) => ({
+      name: p.name, team: t.name, role: p.role, trait: p.trait, rating: p.rating, aim: aimFromRating(p.rating),
+      stats: { acs: p.acs, kd: p.kd, fkpr: p.fkpr, hs: p.hs, clutch: p.clutch, clutches: p.clutches, rounds: p.rounds, agents: p.agents ?? [] },
     }));
     // Made-up plan habits, the same every time for a team.
     const r = mulberry32(hash(t.name));
