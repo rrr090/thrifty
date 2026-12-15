@@ -2,7 +2,9 @@
 
 Every Valorant round starts with the same voice-comms argument: save, force or full buy? Thrifty settles it. It turns the buy phase into a game between the two teams, solves that game for every score and bank, and then checks every pro buy since 2021 against the answer.
 
-The site is built to be played with: a **save-or-force quiz** on real pro rounds, a **coach** that solves any spot you type in, a blackjack-style **cheat sheet**, **hot takes** on where pros throw in the buy menu (each checked against real matches), **team report cards** with letter grades, and **replays** of every pro map's economy.
+The site is built to be played with. **Captain mode** is a full map where you lead a five-player squad against an AI captain that buys like the solved game: you pick every player's kit, drops happen from rich teammates to poor ones, you only get a rough read of the enemy's bank, and when a round is slipping you choose between a risky retake and saving the guns. Your squad has quirks (a hothead who sometimes ignores save calls, a clutch player, a sniper), the analyst (the solver) can be asked three times a map, and the end screen grades your buys against the solver. Both squads play by the same per-player rules, so only the calls differ. A bot that buys exactly like the solver wins about 52% of maps on Normal, always full buying wins about 47%, and always saving wins none (`web/tests/sim.test.ts`, 600 maps each).
+
+There is also a **save-or-force quiz** on real pro rounds, a **coach** that solves any spot you type in, a blackjack-style **cheat sheet**, **hot takes** on where pros throw in the buy menu (each checked against real matches), **team report cards** with letter grades, and **replays** of every pro map's economy.
 
 **Results (VCT top tier, 75,526 rounds graded):**
 

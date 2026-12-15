@@ -8,11 +8,13 @@ import { teamsPage, teamPage } from "./pages/teams";
 import { matchesPage, eventPage, mapPage } from "./pages/matches";
 import { methodPage } from "./pages/method";
 import { playPage } from "./pages/play";
+import { captainPage } from "./pages/captain";
 
 type Page = (main: HTMLElement, ...args: string[]) => void | Promise<void>;
 const routes: [RegExp, Page, string][] = [
   [/^$/, home, ""],
   [/^play$/, playPage, "play"],
+  [/^captain$/, captainPage, "captain"],
   [/^(?:coach|advisor)$/, advisorPage, "coach"],
   [/^(?:cheatsheet|chart)$/, chartPage, "cheatsheet"],
   [/^(?:takes|findings)$/, findingsPage, "takes"],
@@ -23,7 +25,7 @@ const routes: [RegExp, Page, string][] = [
   [/^map\/([^/]+)\/(\d+)$/, mapPage, "matches"],
   [/^(?:how|method)$/, methodPage, "how"],
 ];
-const NAV: [string, string][] = [["play", "Play"], ["coach", "Coach"], ["cheatsheet", "Cheat sheet"], ["takes", "Hot takes"],
+const NAV: [string, string][] = [["captain", "Captain"], ["play", "Quiz"], ["coach", "Coach"], ["cheatsheet", "Cheat sheet"], ["takes", "Hot takes"],
   ["teams", "Teams"], ["matches", "Replays"], ["how", "How it works"]];
 
 const logo = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#f5c542"/><circle cx="16" cy="16" r="11" fill="none" stroke="#1a1405" stroke-width="2" opacity=".35"/><path d="M19.5 11.2a5.5 5.5 0 1 0 0 9.6" fill="none" stroke="#1a1405" stroke-width="3" stroke-linecap="round"/></svg>`;

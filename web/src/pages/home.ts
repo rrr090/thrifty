@@ -2,6 +2,7 @@ import { getJSON, h, link, mixBar, legendBuys, pct } from "../ui";
 import { loadQuiz, questionCard } from "./play";
 
 const TOOLS: [string, string, string][] = [
+  ["#/captain", "Captain mode", "A full map where you call every buy, every drop and every retake. Can you out-buy the solver?"],
   ["#/play", "Play the quiz", "Ten real pro buy rounds. Make the call, then see who was right."],
   ["#/coach", "Ask the coach", "Plug in the score and both banks. Get the buy, solved on the spot."],
   ["#/cheatsheet", "Cheat sheet", "A blackjack-style card for when to save and when to go all in."],
@@ -28,12 +29,12 @@ export async function home(main: HTMLElement) {
         h("p", { class: "big-line" },
           "Turns out pros leave about ", h("b", { class: "gold" }, `${Math.round(s.cost_per_team_map * 100)}%`),
           " of their chance to win each map in the buy menu."),
-        h("div", { class: "cta" }, link("#/play", "Play the quiz", "btn"), link("#/coach", "Ask the coach", "btn ghost"))),
+        h("div", { class: "cta" }, link("#/captain", "Play Captain mode", "btn"), link("#/play", "Quick quiz", "btn ghost"))),
       h("div", {}, h("div", { class: "row-label" }, "Try one. This really happened:"), questionCard(classic))),
   );
 
   main.append(h("div", { class: "tool-cards", style: { marginTop: "10px" } },
-    ...TOOLS.map(([href, title, text]) => h("a", { href, class: "tool" }, h("h3", {}, title), h("p", {}, text)))));
+    ...TOOLS.map(([href, title, text], i) => h("a", { href, class: i === 0 ? "tool feature" : "tool" }, h("h3", {}, title), h("p", {}, text)))));
 
   main.append(
     h("section", { class: "block", style: { marginTop: "26px" } },
