@@ -1,5 +1,7 @@
 # Thrifty: save or force?
 
+**Play it: https://rrr090.github.io/thrifty/** (Captain mode: https://rrr090.github.io/thrifty/#/captain)
+
 Every Valorant round starts with the same voice-comms argument: save, force or full buy? Thrifty settles it. It turns the buy phase into a game between the two teams, solves that game for every score and bank, and then checks every pro buy since 2021 against the answer.
 
 The site is built to be played with. **Captain mode** is a full map where you lead a five-player squad against an AI captain that buys like the solved game: you pick every player's kit, drops happen from rich teammates to poor ones, you only get a rough read of the enemy's bank, and when a round is slipping you choose between a risky retake and saving the guns. Your squad has quirks (a hothead who sometimes ignores save calls, a clutch player, a sniper), the analyst (the solver) can be asked three times a map, and the end screen grades your buys against the solver. Both squads play by the same per-player rules, so only the calls differ. A bot that buys exactly like the solver wins about 52% of maps on Normal, always full buying wins about 47%, and always saving wins none (`web/tests/sim.test.ts`, 600 maps each).
@@ -73,7 +75,7 @@ npm run build     # static site in web/dist
 
 The site is fully static: `npm run build` puts everything in `web/dist`, which works from any folder (relative paths).
 
-- **GitHub Pages:** `.github/workflows/pages.yml` tests and deploys on every push to `main`. Enable it under Settings → Pages → Source: GitHub Actions, then add the repository variable `DEPLOY_PAGES=true` (Settings → Secrets and variables → Actions → Variables). Pages on a private repository needs a paid GitHub plan.
+- **GitHub Pages:** `.github/workflows/pages.yml` tests and deploys on every push to `main`. It is switched on for this repository (Pages source: GitHub Actions, repository variable `DEPLOY_PAGES=true`), and the live site is https://rrr090.github.io/thrifty/. A fork needs the same two settings.
 - **Netlify / Cloudflare Pages / Vercel:** build command `npm ci && npm run build`, base directory `web`, publish directory `web/dist` (`netlify.toml` included).
 - **Anything else:** upload `web/dist`.
 
