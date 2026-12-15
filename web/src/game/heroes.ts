@@ -25,6 +25,20 @@ export const ULT_TEXT: Record<UltKind, string> = {
   payday: "Every teammate gets +500 after the round.",
 };
 
+/** Traits. Real players get one from their 2026 stats; `why` says which stat. */
+export const PASSIVES: Record<Passive, { label: string; text: string; why: string }> = {
+  hothead: { label: "Aggressive", text: "Takes a lot of opening duels. On a save call they might buy an SMG anyway.", why: "dies first a lot more than most entries" },
+  clutch: { label: "Clutch", text: "Retakes are 40% more likely to work while they're alive.", why: "top 15% clutch win rate in 2026" },
+  sniper: { label: "Long Barrel", text: "Gets 10% more out of a sniper and takes one on a full buy call.", why: "" },
+  smoke: { label: "Sky Control", text: "If the enemy reads your plan, it only hurts half as much.", why: "controller main" },
+  intel: { label: "Info", text: "Your read on the enemy's bank is much sharper, and you see what they usually run.", why: "initiator main" },
+  eco: { label: "Headshot Machine", text: "Fights 25% harder holding a pistol or less, so saves and light buys still bite.", why: "top 10% headshot rate in 2026" },
+  bank: { label: "Bookkeeper", text: "Every teammate earns +100 a round.", why: "" },
+  anchor: { label: "Site Anchor", text: "Fights 8% harder on defense.", why: "sentinel main" },
+  entry: { label: "Entry", text: "Fights 8% harder on attack.", why: "lots of first kills" },
+  slow: { label: "Patient", text: "Slow default plans get an extra edge on attack.", why: "" },
+};
+
 export const ROLE_ICON: Record<Role, string> = {
   Entry: `<path d="M3 13 L13 3 M9 3 H13 V7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
   Scout: `<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/>`,

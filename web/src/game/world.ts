@@ -58,45 +58,31 @@ export const SWING: number[][] = [
   [-0.1, -0.1, 0.05, 0.3],
 ];
 
-// ---------- enemy teams ----------
+// ---------- teams ----------
+
+import { HERO, STARTERS, type Passive, type Role } from "./heroes";
+
+/** A player on a squad: a real pro (or a scrim stand-in), the hero they play, and a trait from their stats. */
+export interface Pro {
+  name: string; team: string; role: Role; trait: Passive; rating: number; aim: number; hero: string;
+  stats?: { acs: number; kd: number; fkpr: number; hs: number; clutch: number; clutches: number; rounds: number };
+}
 
 export interface Team {
-  id: string; name: string; tag: string; color: string;
-  heroes: string[]; aim: number; difficulty: 0 | 1 | 2;
+  id: string; name: string; tag: string; color: string; region: string;
+  players: Pro[];
+  difficulty: 0 | 1 | 2;
   buyBias: number;              // >0 forces more than the solver, <0 saves more
-  atk: number[]; def: number[]; // how often they run each plan
+  habitsReal: boolean;          // buyBias comes from the team's real 2026 buys
+  atk: number[]; def: number[]; // how often they run each plan (made up for the game)
   adapt: number;                // chance they counter your most common plan
   report: string;               // scouting report
-  reward?: string;              // hero you unlock by beating them in the circuit
+  rating: number;               // average 2026 rating
 }
 
 export const SCRIMS: Team = {
-  id: "scrims", name: "Scrim Partners", tag: "SCR", color: "#9aa3b5",
-  heroes: ["kestrel", "juno", "mako", "brick", "pixel"], aim: 81, difficulty: 1,
-  buyBias: 0, atk: [1, 1, 1, 1], def: [1, 1, 1, 1], adapt: 0.25,
-  report: "No habits worth writing down. Buys like the solver.",
+  id: "scrims", name: "Scrim Partners", tag: "SCR", color: "#9aa3b5", region: "",
+  players: STARTERS.slice(0, 5).map((id) => ({ name: HERO[id].name, team: "Scrim Partners", role: HERO[id].role, trait: HERO[id].passive, rating: 1, aim: HERO[id].aim, hero: id })),
+  difficulty: 1, buyBias: 0, habitsReal: false, atk: [1, 1, 1, 1], def: [1, 1, 1, 1], adapt: 0.25,
+  report: "No habits worth writing down. Buys like the solver.", rating: 1,
 };
-
-const CIRCUIT_TEAMS: Team[] = [
-  { id: "tigers", name: "Paper Tigers", tag: "PPT", color: "#f39c4a", heroes: ["ember", "pixel", "brick", "juno", "mako"],
-    aim: 78, difficulty: 0, buyBias: 1.3, atk: [4, 1, 1, 1], def: [1, 1, 2, 1], adapt: 0,
-    report: "Never save. Love running straight into A.", reward: "tally" },
-  { id: "bloom", name: "Static Bloom", tag: "SBM", color: "#ff6fae", heroes: ["quill", "tally", "sable", "bastion", "pixel"],
-    aim: 80, difficulty: 0, buyBias: -0.9, atk: [1, 1, 1, 4], def: [1, 1, 1, 4], adapt: 0.1,
-    report: "Save a lot and play slow. On defense they push mid early.", reward: "quill" },
-  { id: "glass", name: "Glasshouse", tag: "GLS", color: "#6aabf1", heroes: ["rook", "nyx", "brick", "kestrel", "bastion"],
-    aim: 81, difficulty: 1, buyBias: 0.4, atk: [1, 4, 1, 1], def: [4, 1, 1, 1], adapt: 0.2,
-    report: "Rush B on attack, stack A on defense. Force a bit too often.", reward: "bastion" },
-  { id: "lotus", name: "Iron Lotus", tag: "IRL", color: "#53c5a0", heroes: ["mako", "juno", "quill", "sable", "pixel"],
-    aim: 82, difficulty: 1, buyBias: 0, atk: [2, 2, 2, 1], def: [1, 1, 3, 1], adapt: 0.45,
-    report: "Disciplined. They watch your habits and counter whatever you run most.", reward: "rook" },
-  { id: "vultures", name: "Neon Vultures", tag: "NVL", color: "#c08bff", heroes: ["ember", "kestrel", "nyx", "brick", "rook"],
-    aim: 83, difficulty: 2, buyBias: 0.7, atk: [1, 1, 4, 1], def: [2, 2, 1, 2], adapt: 0.5,
-    report: "Aggressive splits and lots of force buys. Good aim.", reward: "ember" },
-  { id: "light", name: "Last Light", tag: "LLT", color: "#f5c542", heroes: ["rook", "bastion", "nyx", "quill", "ember"],
-    aim: 87, difficulty: 2, buyBias: 0, atk: [1, 1, 1, 1], def: [1, 1, 1, 1], adapt: 0.6,
-    report: "The champions. No habits, sharp aim, and they adapt fast.", reward: "nyx" },
-];
-/** Circuit order: easiest first (checked with a bot that buys like the solver and picks plans at random). */
-export const CIRCUIT: Team[] = ["bloom", "tigers", "lotus", "glass", "vultures", "light"].map((id) => CIRCUIT_TEAMS.find((t) => t.id === id)!);
-export const TEAMS: Record<string, Team> = Object.fromEntries([SCRIMS, ...CIRCUIT].map((t) => [t.id, t]));

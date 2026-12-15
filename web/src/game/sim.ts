@@ -6,8 +6,8 @@
 // Pure logic, no DOM: tests/sim.test.ts plays thousands of maps with it.
 
 import { Engine, type Advice, type Situation } from "../engine";
-import { HERO, STARTERS, type Passive } from "./heroes";
-import { MAPS, SCRIMS, SWING, type Team } from "./world";
+import { HERO, type Passive, type Role } from "./heroes";
+import { MAPS, SCRIMS, SWING, type Pro, type Team } from "./world";
 
 export const WEAPONS = [
   { name: "Sidearm", value: 0 },
@@ -31,7 +31,7 @@ export const TEAM_CALLS = ["Save", "Eco", "Force", "Full buy"];
 const RULES = { win: 3000, loss: [1900, 2400, 2900], survivor: 1000, kill: 200, plant: 300 };
 
 export interface Player {
-  hero: string; name: string; aim: number; passive: Passive;
+  hero: string; name: string; aim: number; passive: Passive; role: Role;
   bank: number; weapon: number; armor: number;
   kills: number; deaths: number; ult: number;
 }
@@ -73,24 +73,23 @@ export interface Game {
   over: boolean;
 }
 
-const makePlayer = (id: string, aim: number): Player => ({
-  hero: id, name: HERO[id].name, aim, passive: HERO[id].passive,
+const makePlayer = (p: Pro): Player => ({
+  hero: p.hero, name: p.name, aim: p.aim, passive: p.trait, role: p.role,
   bank: 800, weapon: 0, armor: 0, kills: 0, deaths: 0, ult: 0,
 });
 
-export function newGame(opts: { difficulty?: Difficulty; attackFirst?: boolean; seed?: number; heroes?: string[]; team?: Team; map?: string } = {}): Game {
+export function newGame(opts: { difficulty?: Difficulty; attackFirst?: boolean; seed?: number; us?: Pro[]; team?: Team; map?: string } = {}): Game {
   const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
   const rng = mulberry32(seed);
   const team = opts.team ?? SCRIMS;
-  const heroes = opts.heroes ?? STARTERS.slice(0, 5);
   return {
     seed, rng,
     difficulty: opts.difficulty ?? team.difficulty,
     usFirstAttack: opts.attackFirst ?? rng() < 0.5,
     map: opts.map ?? MAPS[0].id,
     team,
-    us: heroes.map((id) => makePlayer(id, HERO[id].aim)),
-    them: team.heroes.map((id) => makePlayer(id, team.aim + HERO[id].aim - 81)),
+    us: (opts.us ?? SCRIMS.players).map(makePlayer),
+    them: team.players.map(makePlayer),
     usStreak: 0, themStreak: 0,
     score: [0, 0],
     round: 1,
@@ -153,6 +152,7 @@ export function playerMult(p: Player, k: Kit, ctx?: { attack: boolean; ph: Phase
   let m = 1 + (p.aim - 81) / 120;
   if (p.passive === "sniper" && heldWeapon(p, k) === 4) m += 0.1;
   if (ctx) {
+    if (HERO[p.hero].role !== p.role) m -= 0.03; // off-role
     if (p.passive === "entry" && ctx.attack) m += 0.08;
     if (p.passive === "anchor" && !ctx.attack) m += 0.08;
     if (p.passive === "eco" && ctx.ph !== "pistol" && heldWeapon(p, k) <= 1) m += 0.25;

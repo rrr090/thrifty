@@ -2,18 +2,19 @@
 
 **Play it: https://rrr090.github.io/thrifty/**
 
-Thrifty is a browser tactical game where you are the in-game leader. You lead five heroes through a full map, first to 13, and every round you make the calls: who buys what and who drops whom, which site to hit or stack, when to use ults and timeouts, and whether to throw it all into a late retake or save the guns. Each round plays out on a top-down map with moving heroes, tracers, the spike and a kill feed.
+Thrifty is a browser tactical game where you are the in-game leader of a real VCT 2026 team. You take five pros through a full map, first to 13, and every round you make the calls: who buys what and who drops whom, which site to hit or stack, when to use ults and timeouts, and whether to throw it all into a late retake or save the guns. Each round plays out on a top-down map with moving players, tracers, the spike and a kill feed.
 
 It runs on a real model. The buy phase of Valorant is solved here as a game between the two teams, built from 75,000+ VCT pro rounds, and the enemy captain buys from that solution. Round odds come from the same round model, and how rounds end (who survives, whether the spike goes down) is drawn from real pro rounds with the same kind of buys.
 
-- **12 original heroes** (drawn in SVG, not any real game's agents) in five roles. Each has an aim rating, a passive (Hothead, Clutch, Drone Feed, Pistol Wizard, Bookkeeper and others) and an ult that charges on kills, deaths and plants: extra fight strength, scouting the enemy's plan, smokes that cancel a bad read, a team lockdown, a revive, or a payday.
-- **Plans.** Hit A, Hit B, Split or Slow default on attack; Stack A, Stack B, Spread out or Push mid on defense. Every plan beats some and loses to others (`web/src/game/world.ts`).
-- **Six enemy teams** with habits you can scout and exploit (one never saves, one always rushes B, some counter whatever you run most). Beat them in the **Circuit** to unlock heroes.
-- **Daily map**: same squad, opponent and seed for everyone, with a shareable result.
-- Per-player money exactly like the game (win 3,000, loss bonus 1,900/2,400/2,900, survivors of a lost round get 1,000 and keep their gear, 9k cap), momentum and timeouts, three maps, an analyst you can ask three times a map, and an end screen that grades your buys against the solver.
+- **Real rosters.** All 61 VCT 2026 partner teams with their latest five (`thrifty/pros.py` -> `web/public/data/pros.json`, from the 2026 player stats). Each player's aim comes from their 2026 rating, their role from the agents they played most, and their trait from standout stats: lots of first kills (Entry), a top-15% clutch rate (Clutch), a top-10% headshot rate (Headshot Machine), dying first a lot (Aggressive), or their role (Sky Control, Info, Site Anchor). Enemy buy habits come from each team's real 2026 buys where the audit has them.
+- **Original heroes instead of agents.** In agent select every player goes on one of 12 heroes drawn for this game (not Valorant's agents). A hero that fits the player's role works best; off-role costs about 3%. Each hero's ult charges on kills, deaths and plants: extra fight strength, scouting the enemy's plan, smokes that cancel a bad read, a team lockdown, a revive, or a payday.
+- **Plans.** Hit A, Hit B, Split or Slow default on attack; Stack A, Stack B, Spread out or Push mid on defense. Every plan beats some and loses to others (`web/src/game/world.ts`). Which site a team likes is made up for the game; better teams counter your most common plan more often.
+- **Champions run**: pick any team, then beat six stronger and stronger teams. After each win you can sign one of the beaten team's players.
+- **Quick map** (any two teams, any map) and a **daily map** (same teams and seed for everyone, with a shareable result).
+- Per-player money exactly like the game (win 3,000, loss bonus 1,900/2,400/2,900, survivors of a lost round get 1,000 and keep their gear, 9k cap), momentum and timeouts, three maps of the game's own design, an analyst you can ask three times a map, and an end screen that grades your buys against the solver.
 - Progress and a map in progress are saved in the browser.
 
-Balance is checked in `web/tests/sim.test.ts`: a bot that buys like the solver and picks plans at random wins about 49% of maps against an equal team (it doesn't matter whether ults, momentum or plans are switched off), about 70% against the first circuit team and under 40% against the last. Always saving wins none.
+Balance is checked in `web/tests/sim.test.ts`: a bot that buys like the solver and picks plans at random wins about 47-49% of maps against an equal team (switching ults, momentum or plans off changes nothing beyond noise), and always saving wins none. With real rosters a mid-table team beats the weakest 2026 team about 67% of the time and the strongest about 43%.
 
 The data behind it lives on in the **Lab** (`#/lab`): a save-or-force **quiz** on real pro rounds, a **coach** that solves any spot you type in, a blackjack-style **cheat sheet**, **hot takes** on where pros throw in the buy menu (each checked against real matches), **team report cards** and **replays** of every pro map's economy.
 

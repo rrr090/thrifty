@@ -9,7 +9,7 @@ import { matchesPage, eventPage, mapPage } from "./pages/matches";
 import { methodPage } from "./pages/method";
 import { playPage } from "./pages/play";
 import { matchPage } from "./pages/captain";
-import { circuitPage, heroesPage, hubPage, rulesPage } from "./pages/hub";
+import { circuitPage, heroesPage, hubPage, leaguePage, rulesPage } from "./pages/hub";
 
 type Page = (main: HTMLElement, ...args: string[]) => void | Promise<void>;
 const routes: [RegExp, Page, string][] = [
@@ -18,6 +18,7 @@ const routes: [RegExp, Page, string][] = [
   [/^captain$/, (m) => matchPage(m, "quick"), ""],
   [/^circuit$/, circuitPage, "circuit"],
   [/^heroes$/, heroesPage, "heroes"],
+  [/^league$/, leaguePage, "league"],
   [/^rules$/, rulesPage, "rules"],
   [/^lab$/, home, "lab"],
   [/^play$/, playPage, "lab"],
@@ -31,7 +32,7 @@ const routes: [RegExp, Page, string][] = [
   [/^map\/([^/]+)\/(\d+)$/, mapPage, "lab"],
   [/^(?:how|method)$/, methodPage, "lab"],
 ];
-const NAV: [string, string][] = [["", "Play"], ["circuit", "Circuit"], ["heroes", "Heroes"], ["rules", "How to play"], ["lab", "Lab"]];
+const NAV: [string, string][] = [["", "Play"], ["circuit", "Champions run"], ["league", "Teams"], ["heroes", "Heroes"], ["rules", "How to play"], ["lab", "Lab"]];
 
 const logo = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#f5c542"/><circle cx="16" cy="16" r="11" fill="none" stroke="#1a1405" stroke-width="2" opacity=".35"/><path d="M19.5 11.2a5.5 5.5 0 1 0 0 9.6" fill="none" stroke="#1a1405" stroke-width="3" stroke-linecap="round"/></svg>`;
 
@@ -42,7 +43,7 @@ app.append(
   h("header", { class: "top" }, h("div", { class: "top-in" }, h("a", { href: "#/", class: "brand", html: `${logo}<span>Thrifty</span>` }), nav)),
   mainEl,
   h("footer", {},
-    h("p", {}, "Thrifty is a fan-made game by a Valorant fan who likes maths a bit too much. The heroes, teams and maps are original. Not made, endorsed or sponsored by Riot Games. Valorant is a trademark of Riot Games, Inc."),
+    h("p", {}, "Thrifty is a fan-made game by a Valorant fan who likes maths a bit too much. Players, teams and stats are from public VCT 2026 data; the heroes and maps are the game's own. Not made, endorsed or sponsored by Riot Games. Valorant is a trademark of Riot Games, Inc."),
     h("p", {}, "Round data: the VCT 2021-2026 dataset by Ryan Luong on Kaggle. The solver is a model, not gospel: see How it works for what it can and can't know.")),
 );
 

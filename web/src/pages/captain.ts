@@ -1,18 +1,20 @@
 // The match: draft, then every round's buy phase, the round on the map, and the end screen.
 // Game rules live in ../game/sim.ts.
 import { Engine } from "../engine";
-import { face, heroCard, mapCard, opponentCard, roleIcon, teamBadge } from "../game/cards";
-import { HERO, HEROES, ULT_TEXT } from "../game/heroes";
+import { face, mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker } from "../game/cards";
+import { HERO, HEROES, PASSIVES, portrait, ULT_TEXT } from "../game/heroes";
+import { loadLeague, proKey, type League } from "../game/league";
 import { Arena, weaponSvg } from "../game/mapview";
 import {
-  clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, saveMatch, today, type Mode,
+  clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rememberHeroes, rosterOf, saveMatch, sign,
+  STAGES, startRun, today, withHeroes, type Mode,
 } from "../game/progress";
 import {
-  brief, callKits, callTimeout, counterOf, DIFFICULTY, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, phase,
+  brief, callKits, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, phase,
   startRound, TEAM_CALLS, teamBuyName, ultCost, ultReady, usAttacking, WEAPONS,
   type Briefing, type Difficulty, type Ev, type Game, type Kit, type Pending, type Player, type RoundLog,
 } from "../game/sim";
-import { ATK_ABOUT, ATK_TACTICS, CIRCUIT, DEF_ABOUT, DEF_TACTICS, MAP, MAPS, SCRIMS, type Team } from "../game/world";
+import { ATK_ABOUT, ATK_TACTICS, DEF_ABOUT, DEF_TACTICS, MAP, MAPS, type Pro, type Team } from "../game/world";
 import { credits, h, k, mixBar, pct } from "../ui";
 
 let enginePromise: Promise<Engine> | null = null;
@@ -33,13 +35,15 @@ export async function matchPage(main: HTMLElement, mode = "quick") {
   const root = h("div", { class: "captain" });
   main.append(root);
   getEngine(); // start loading early
+  root.append(h("div", { class: "loading" }, "Loading the league…"));
+  const league = await loadLeague();
   if (mode === "continue") {
     const s = loadMatch();
     if (!s) { location.hash = "#/"; return; }
-    run(root, { mode: s.mode, g: s.g, chances: s.chances, date: s.date });
-  } else if (mode === "daily") dailyIntro(root);
-  else if (mode === "circuit") circuitIntro(root);
-  else quickSetup(root);
+    run(root, { mode: s.mode, g: s.g, chances: s.chances, date: s.date }, league);
+  } else if (mode === "daily") dailyIntro(root, league);
+  else if (mode === "circuit") circuitIntro(root, league);
+  else quickSetup(root, league);
 }
 
 // ---------- before the map ----------
@@ -54,143 +58,139 @@ function seg(opts: string[], get: () => number, set: (i: number) => void) {
   return el;
 }
 
-function draft(pool: string[], picked: string[], onChange: () => void): HTMLElement {
-  const grid = h("div", { class: "draft" });
+/** Agent select: every player picks a hero. Matching their role is best; off-role costs a little. */
+function agentSelect(players: Pro[], onChange: () => void = () => {}): HTMLElement {
+  const el = h("div", { class: "block" });
+  let open = 0;
   const draw = () => {
-    grid.replaceChildren(...HEROES.map((x) => {
-      const locked = !pool.includes(x.id);
-      const at = picked.indexOf(x.id);
-      return heroCard(x.id, {
-        locked, lockNote: locked ? `Beat ${CIRCUIT.find((t) => t.reward === x.id)?.name ?? "the circuit"} to unlock` : undefined,
-        picked: at >= 0 ? at : undefined,
-        onclick: () => {
-          if (at >= 0) picked.splice(at, 1);
-          else if (picked.length < 5) picked.push(x.id);
-          draw(); onChange();
-        },
-      });
-    }));
+    const taken = new Set(players.map((p) => p.hero));
+    const p = players[open];
+    el.replaceChildren(
+      h("div", { class: "pick-head" }, h("h2", { style: { margin: 0 } }, "Agent select"),
+        h("span", { class: "muted small" }, "Click a player, then pick the hero they play. Heroes that fit their role work best.")),
+      h("div", { class: "squad-row" }, ...players.map((x, i) => proCard(x, { onclick: () => { open = i; draw(); }, picked: i === open ? true : undefined, compact: true }))),
+      h("div", { class: "hero-pick" },
+        h("div", { class: "small" }, h("b", {}, p.name), ` plays ${p.role}. Pick a hero:`),
+        h("div", { class: "hp-grid" }, ...HEROES.map((x) => {
+          const mine = p.hero === x.id;
+          const busy = taken.has(x.id) && !mine;
+          return h("button", {
+            type: "button", class: `hp${mine ? " on" : ""}${x.role === p.role ? " fit" : ""}`, disabled: busy ? true : undefined,
+            title: `${x.name} (${x.role}) · Ult ${x.ult.name}: ${ULT_TEXT[x.ult.kind]}`, "aria-pressed": String(mine),
+            onclick: () => { players[open] = { ...p, hero: x.id }; draw(); onChange(); },
+          }, h("span", { class: "hp-face", html: portrait(x.id) }), h("span", { class: "hp-name" }, x.name), h("span", { class: "tiny muted" }, x.role));
+        }))),
+    );
   };
   draw();
-  return grid;
+  return el;
 }
 
-function lastPick(pool: string[]): string[] {
-  try {
-    const s = JSON.parse(localStorage.getItem("thrifty.lastpick") ?? "[]") as string[];
-    const ok = s.filter((id) => pool.includes(id));
-    if (ok.length === 5) return ok;
-  } catch { /* ignore */ }
-  return pool.slice(0, 5);
-}
-const rememberPick = (p: string[]) => { try { localStorage.setItem("thrifty.lastpick", JSON.stringify(p)); } catch { /* ignore */ } };
-
-function pickPanel(pool: string[], picked: string[], startBtn: HTMLButtonElement): HTMLElement {
-  const count = h("span", { class: "muted small" });
-  const sync = () => {
-    count.textContent = `${picked.length} of 5 picked`;
-    startBtn.disabled = picked.length !== 5;
-  };
-  const grid = draft(pool, picked, sync);
-  sync();
-  return h("div", { class: "block" },
-    h("div", { class: "pick-head" }, h("h2", { style: { margin: 0 } }, "Pick your five"), count,
-      h("button", { type: "button", class: "btn ghost sm", onclick: () => {
-        picked.splice(0, picked.length, ...pool.slice().sort(() => Math.random() - 0.5).slice(0, 5));
-        grid.replaceWith(pickPanel(pool, picked, startBtn).querySelector(".draft")!);
-        sync();
-      } }, "Random five")),
-    h("p", { class: "small muted" }, "Mix roles. Two smokes won't help much, and someone has to hold a site."),
-    grid);
+function startBar(label: string, go: () => void): HTMLElement {
+  return h("div", { class: "start-bar" }, h("button", { class: "btn lock", type: "button", onclick: go }, label));
 }
 
-function quickSetup(root: HTMLElement) {
+function quickSetup(root: HTMLElement, league: League) {
   const prog = loadProgress();
-  const picked = lastPick(prog.unlocked);
-  const teams = [SCRIMS, ...CIRCUIT];
-  let teamI = 0, mapI = Math.floor(Math.random() * MAPS.length), diff: Difficulty = 1, side = 2;
-  const start = h("button", { class: "btn lock", type: "button" }, "Start the map") as HTMLButtonElement;
-  const opp = h("div");
-  const maps = h("div", { class: "maps" });
-  const drawOpp = () => opp.replaceChildren(opponentCard({ ...teams[teamI], difficulty: diff }));
+  const teams = league.teams;
+  let usId = localStorage.getItem("thrifty.quick.us") ?? teams[0].id;
+  if (!league.byId[usId]) usId = teams[0].id;
+  let themId = teams.find((t) => t.id !== usId && t.region === league.byId[usId].region)?.id ?? teams[1].id;
+  let mapI = Math.floor(Math.random() * MAPS.length), diff: Difficulty = 1, side = 2;
+  let players = withHeroes(league.byId[usId].players, prog.heroPicks);
+  const opp = h("div"), agents = h("div"), maps = h("div", { class: "maps" });
+  const drawOpp = () => opp.replaceChildren(opponentCard(league.byId[themId]));
+  const drawAgents = () => agents.replaceChildren(agentSelect(players));
   const drawMaps = () => maps.replaceChildren(...MAPS.map((m, i) => mapCard(m, { on: i === mapI, onclick: () => { mapI = i; drawMaps(); } })));
-  drawOpp(); drawMaps();
-  start.addEventListener("click", () => {
-    rememberPick(picked);
-    const team: Team = { ...teams[teamI], difficulty: diff, aim: 81 };
-    const g = newGame({ difficulty: diff, heroes: picked.slice(), team, map: MAPS[mapI].id, attackFirst: side === 2 ? undefined : side === 0 });
-    run(root, { mode: "quick", g, chances: [] });
-  });
+  drawOpp(); drawAgents(); drawMaps();
   root.replaceChildren(
     h("div", { class: "kicker" }, "Quick map"),
-    h("h1", {}, "Scrim anyone, anywhere."),
+    h("h1", {}, "Any two teams, any map."),
     h("div", { class: "setup-grid" },
+      h("div", { class: "block setup" }, h("div", { class: "row-label" }, "You captain"),
+        teamPicker(teams, () => usId, (id) => { usId = id; players = withHeroes(league.byId[id].players, loadProgress().heroPicks); if (themId === id) themId = teams.find((t) => t.id !== id)!.id; drawAgents(); drawOpp(); }, () => "")),
+      h("div", { class: "block setup" }, h("div", { class: "row-label" }, "Against"),
+        teamPicker(teams, () => themId, (id) => { themId = id; drawOpp(); }, () => usId), opp)),
+    agents,
+    h("div", { class: "setup-grid" },
+      h("div", { class: "block setup" }, h("div", { class: "row-label" }, "Map"), maps),
       h("div", { class: "block setup" },
-        h("div", { class: "row-label" }, "Opponent"),
-        h("div", { class: "team-pick" }, ...teams.map((t, i) => h("button", { type: "button", class: "tp", onclick: (e: Event) => {
-          teamI = i; drawOpp();
-          (e.currentTarget as HTMLElement).parentElement!.querySelectorAll(".tp").forEach((b, j) => b.classList.toggle("on", j === i));
-        } }, teamBadge(t), h("span", {}, t.name)))),
-        opp,
-        h("div", { class: "setup-row" }, h("span", { class: "row-label" }, "Their skill"),
-          seg(DIFFICULTY, () => diff, (i) => { diff = i as Difficulty; drawOpp(); })),
+        h("div", { class: "setup-row" }, h("span", { class: "row-label" }, "Their form"),
+          seg(["Off day", "Normal", "On fire"], () => diff, (i) => { diff = i as Difficulty; })),
         h("div", { class: "setup-row" }, h("span", { class: "row-label" }, "First half"),
-          seg(["Attack", "Defense", "Coin flip"], () => side, (i) => (side = i)))),
-      h("div", { class: "block setup" }, h("div", { class: "row-label" }, "Map"), maps)),
-    pickPanel(prog.unlocked, picked, start),
-    h("div", { class: "start-bar" }, start),
+          seg(["Attack", "Defense", "Coin flip"], () => side, (i) => (side = i))))),
+    startBar("Start the map", () => {
+      localStorage.setItem("thrifty.quick.us", usId);
+      rememberHeroes(players);
+      const g = newGame({ difficulty: diff, us: players, team: { ...league.byId[themId], difficulty: diff }, map: MAPS[mapI].id, attackFirst: side === 2 ? undefined : side === 0 });
+      run(root, { mode: "quick", g, chances: [] }, league);
+    }),
   );
-  (root.querySelector(".tp") as HTMLElement)?.classList.add("on");
 }
 
-function circuitIntro(root: HTMLElement) {
+function circuitIntro(root: HTMLElement, league: League) {
   const prog = loadProgress();
-  if (prog.stage >= CIRCUIT.length) { location.hash = "#/circuit"; return; }
-  const team = CIRCUIT[prog.stage];
-  const map = MAPS[prog.stage % MAPS.length];
-  const picked = lastPick(prog.unlocked);
+  const run0 = prog.run;
+  if (!run0) {
+    // Pick the team you'll take through the run.
+    let pick = league.teams[Math.min(10, league.teams.length - 1)].id;
+    const preview = h("div");
+    const drawPreview = () => preview.replaceChildren(h("div", { class: "squad-row" }, ...withHeroes(league.byId[pick].players, {}).map((p) => proCard(p, { compact: true }))));
+    drawPreview();
+    root.replaceChildren(
+      h("div", { class: "kicker" }, "Champions run"),
+      h("h1", {}, "Pick your team."),
+      h("p", { class: "big-line" }, "Six matches, each against a stronger team, ending with the best team in the world. Beat a team and you can sign one of their players."),
+      h("div", { class: "block" }, teamPicker(league.teams, () => pick, (id) => { pick = id; drawPreview(); }), h("div", { style: { marginTop: "12px" } }, preview)),
+      startBar("Start the run", () => { startRun(league, pick); circuitIntro(root, league); }),
+    );
+    return;
+  }
+  if (run0.stage >= run0.opponents.length) { location.hash = "#/circuit"; return; }
+  const team = league.byId[run0.opponents[run0.stage]];
+  const mine = league.byId[run0.team];
+  const map = MAPS[run0.stage % MAPS.length];
+  const players = withHeroes(rosterOf(league, run0), prog.heroPicks);
   let side = 2;
-  const start = h("button", { class: "btn lock", type: "button", onclick: () => {
-    rememberPick(picked);
-    const g = newGame({ heroes: picked.slice(), team, map: map.id, attackFirst: side === 2 ? undefined : side === 0 });
-    run(root, { mode: "circuit", g, chances: [] });
-  } }, "Start the map") as HTMLButtonElement;
   root.replaceChildren(
-    h("div", { class: "kicker" }, `Circuit · match ${prog.stage + 1} of ${CIRCUIT.length}`),
-    h("h1", {}, `vs ${team.name}`),
+    h("div", { class: "kicker" }, `Champions run · ${STAGES[run0.stage]} (${run0.stage + 1} of ${run0.opponents.length})`),
+    h("h1", { class: "vs-title" }, teamBadge(mine, true), ` ${mine.name} vs ${team.name} `, teamBadge(team, true)),
     h("div", { class: "setup-grid" },
-      h("div", { class: "block" }, opponentCard(team, team.reward ? h("div", { class: "reward" }, face(team.reward, "face sm"),
-        h("span", { class: "small" }, "Win to unlock ", h("b", {}, HERO[team.reward].name), ` (${HERO[team.reward].role})`)) : null)),
+      h("div", { class: "block" }, opponentCard(team)),
       h("div", { class: "block setup" }, h("div", { class: "row-label" }, "Map"), mapCard(map),
         h("div", { class: "setup-row" }, h("span", { class: "row-label" }, "First half"),
           seg(["Attack", "Defense", "Coin flip"], () => side, (i) => (side = i))))),
-    pickPanel(prog.unlocked, picked, start),
-    h("div", { class: "start-bar" }, start),
+    agentSelect(players),
+    startBar("Start the map", () => {
+      rememberHeroes(players);
+      const g = newGame({ us: players, team, map: map.id, attackFirst: side === 2 ? undefined : side === 0 });
+      run(root, { mode: "circuit", g, chances: [] }, league);
+    }),
   );
 }
 
-function dailyIntro(root: HTMLElement) {
+function dailyIntro(root: HTMLElement, league: League) {
   const date = today();
-  const d = dailySetup(date);
+  const d = dailySetup(date, league);
   const prog = loadProgress();
   const done = prog.daily[date];
   const map = MAP[d.map];
   root.replaceChildren(...[
     h("div", { class: "kicker" }, `Daily map #${dailyNumber(date)}`),
-    h("h1", {}, "Same map for everyone today."),
-    h("p", { class: "big-line" }, "Same squad, same opponent, same seed. Your buys and calls are the only difference. Post your score."),
+    h("h1", { class: "vs-title" }, teamBadge(d.us, true), ` ${d.us.name} vs ${d.team.name} `, teamBadge(d.team, true)),
+    h("p", { class: "big-line" }, "Same teams, same heroes, same seed for everyone today. Your buys and calls are the only difference. Post your score."),
     done ? h("div", { class: "block daily-done" }, h("b", {}, `Today: ${done.score[0]}–${done.score[1]}`),
       h("pre", { class: "share-text" }, done.text), shareButton(done.text),
       h("p", { class: "small muted" }, "You can play it again for fun. Only your first run counts.")) : null,
     h("div", { class: "setup-grid" },
-      h("div", { class: "block" }, h("div", { class: "row-label" }, "Your squad today"),
-        h("div", { class: "squad-row" }, ...d.heroes.map((id) => heroCard(id))),
+      h("div", { class: "block" }, h("div", { class: "row-label" }, `You captain ${d.us.name}`),
+        h("div", { class: "squad-row" }, ...d.players.map((p) => proCard(p, { compact: true }))),
         h("p", { class: "small muted" }, `You start on ${d.attackFirst ? "attack" : "defense"}.`)),
       h("div", { class: "block" }, opponentCard(d.team), h("div", { style: { marginTop: "12px" } }, mapCard(map)))),
-    h("div", { class: "start-bar" }, h("button", { class: "btn lock", type: "button", onclick: () => {
-      const g = newGame({ seed: d.seed, heroes: d.heroes, team: d.team, map: d.map, attackFirst: d.attackFirst, difficulty: d.difficulty });
-      run(root, { mode: "daily", g, chances: [], date });
-    } }, done ? "Play again (won't count)" : "Start today's map")),
+    startBar(done ? "Play again (won't count)" : "Start today's map", () => {
+      const g = newGame({ seed: d.seed, us: d.players, team: d.team, map: d.map, attackFirst: d.attackFirst, difficulty: d.difficulty });
+      run(root, { mode: "daily", g, chances: [], date }, league);
+    }),
   ].filter((x): x is HTMLElement => !!x));
 }
 
@@ -205,7 +205,7 @@ function shareButton(text: string): HTMLElement {
 
 // ---------- the map ----------
 
-async function run(root: HTMLElement, ctx: Ctx) {
+async function run(root: HTMLElement, ctx: Ctx, league: League) {
   root.replaceChildren(h("div", { class: "loading" }, "Loading the map…"));
   const engine = await getEngine();
   const { g, chances } = ctx;
@@ -245,8 +245,8 @@ async function run(root: HTMLElement, ctx: Ctx) {
     }
     drawBoard(null);
     const share = shareText(ctx, g);
-    const unlocked = ctx.mode === "daily" && !firstRun ? (clearMatch(), null) : recordResult(ctx.mode, g, ctx.date, share);
-    endScreen(stage, ctx, unlocked, share, firstRun);
+    if (ctx.mode === "daily" && !firstRun) clearMatch(); else recordResult(ctx.mode, g, ctx.date, share);
+    endScreen(stage, ctx, league, share, firstRun);
   };
   loop().catch((e) => stage.replaceChildren(h("div", { class: "block" }, h("h2", {}, "Something went wrong"), h("p", { class: "muted" }, String(e)))));
 }
@@ -366,8 +366,8 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
       const ready = ultReady(p);
       const card = h("div", { class: `pcard${ults.has(i) ? " ulting" : ""}`, style: { "--hc": x.look.accent } as any },
         h("div", { class: "pc-top" }, face(p.hero, "face lg"),
-          h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(x), x.role),
-            h("span", { class: "chip trait", title: x.passiveText }, x.passiveName))),
+          h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(p.role, x.look.accent), p.role, h("span", { class: "tiny muted" }, ` · ${x.name}`)),
+            h("span", { class: "chip trait", title: PASSIVES[p.passive].text }, PASSIVES[p.passive].label))),
         h("div", { class: "pc-bank" }, h("span", { class: "coin" }), credits(p.bank)),
         h("div", { class: "small muted pc-kept" }, p.weapon || p.armor ? `Kept: ${gear(p)}` : "Nothing kept"),
         h("div", { class: "pc-ult" }, ultPips(p),
@@ -548,7 +548,7 @@ function buyGrade(g: Game) {
   return { cost, graded, grade: cost < 0.03 ? "A" : cost < 0.07 ? "B" : cost < 0.12 ? "C" : "D" };
 }
 
-function endScreen(stage: HTMLElement, ctx: Ctx, unlocked: string | null, share: string, counted: boolean) {
+function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, counted: boolean) {
   const { g, chances } = ctx;
   const won = g.score[0] > g.score[1];
   const { cost, graded, grade } = buyGrade(g);
@@ -558,7 +558,8 @@ function endScreen(stage: HTMLElement, ctx: Ctx, unlocked: string | null, share:
   const saves = g.log.filter((r) => r.call === "saved").length;
   const reads = g.log.filter((r) => r.swing > 0.15).length, readBy = g.log.filter((r) => r.countered).length;
   const mvp = g.us.slice().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0];
-  const prog = loadProgress();
+  const run = loadProgress().run;
+  const champion = ctx.mode === "circuit" && won && !!run && run.stage >= run.opponents.length;
   const again = () => {
     const to = `#/match/${ctx.mode}`;
     if (location.hash === to) window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -580,10 +581,8 @@ function endScreen(stage: HTMLElement, ctx: Ctx, unlocked: string | null, share:
             ? (cost < 0.05 ? "Clean win, and your buys were sharp." : "A win's a win. The buys were a bit loose, though.")
             : (cost < 0.05 ? "Your calls were good. Sometimes the rounds just don't fall your way." : "Lost it, and the buy menu didn't help."))),
         h("div", { class: "mvp" }, face(mvp.hero, "face xl"), h("div", {}, h("div", { class: "kicker" }, "MVP"), h("b", {}, mvp.name), h("div", { class: "small muted" }, `${mvp.kills} kills · ${mvp.deaths} deaths`)))),
-      unlocked ? h("div", { class: "unlock" }, face(unlocked, "face xl"),
-        h("div", {}, h("div", { class: "kicker" }, "New hero unlocked"), h("b", { class: "unlock-name" }, HERO[unlocked].name),
-          h("div", { class: "small" }, `${HERO[unlocked].role} · ${HERO[unlocked].passiveName}: ${HERO[unlocked].passiveText}`))) : null,
-      ctx.mode === "circuit" && won && prog.stage >= CIRCUIT.length ? h("div", { class: "unlock champ" }, h("div", {}, h("div", { class: "kicker" }, "Circuit champions"), h("b", { class: "unlock-name" }, "You won the whole circuit."), h("div", { class: "small" }, "Every hero is yours. Run it back on the Circuit page any time."))) : null,
+      champion ? h("div", { class: "unlock champ" }, h("div", {}, h("div", { class: "kicker" }, "Champions"), h("b", { class: "unlock-name" }, `${league.byId[run!.team].name} win the whole thing.`), h("div", { class: "small" }, "Six matches, six wins. Start a new run with any team from the Circuit page."))) : null,
+      ctx.mode === "circuit" && won && run && !champion ? transferWindow(league, g.team) : null,
       ctx.mode === "daily" ? h("div", { class: "daily-done" }, h("pre", { class: "share-text" }, share), shareButton(share),
         counted ? null : h("div", { class: "small muted" }, "Replay: this one didn't count.")) : null,
       sparkline(chances),
@@ -604,7 +603,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, unlocked: string | null, share:
           h("span", { class: "muted small" }, `−${(r.grade!.loss * 100).toFixed(1)}%`))))) : null,
       h("div", { class: "cta" },
         ctx.mode === "circuit"
-          ? (won && prog.stage < CIRCUIT.length ? h("button", { class: "btn", type: "button", onclick: again }, `Next: ${CIRCUIT[prog.stage].name} →`)
+          ? (won && run && !champion ? h("button", { class: "btn", type: "button", onclick: again }, `Next: ${STAGES[run.stage]} vs ${league.byId[run.opponents[run.stage]].name} →`)
             : !won ? h("button", { class: "btn", type: "button", onclick: again }, "Try again") : null)
           : h("button", { class: "btn", type: "button", onclick: again }, ctx.mode === "daily" ? "Play it again" : "Play again"),
         h("a", { class: "btn ghost", href: ctx.mode === "circuit" ? "#/circuit" : "#/" }, ctx.mode === "circuit" ? "Circuit" : "Main menu"))),
@@ -620,6 +619,35 @@ function endScreen(stage: HTMLElement, ctx: Ctx, unlocked: string | null, share:
     ),
   );
   window.scrollTo({ top: 0 });
+}
+
+/** After a circuit win: sign one of the beaten team's players. */
+function transferWindow(league: League, beaten: Team): HTMLElement {
+  const el = h("div", { class: "transfer" });
+  let inP: Pro | null = null, outP: Pro | null = null, done = "";
+  const draw = () => {
+    const run = loadProgress().run;
+    if (!run) return;
+    const roster = rosterOf(league, run);
+    const mineKeys = new Set(run.roster);
+    const theirs = (league.byId[beaten.id] ?? beaten).players.filter((p) => !mineKeys.has(proKey(p)));
+    el.replaceChildren(...[
+      h("div", { class: "kicker" }, "Transfer window"),
+      done ? h("p", {}, done) : h("p", { class: "small" }, `Sign one player from ${beaten.name}, or keep your five. Pick who comes in, then who leaves.`),
+      done ? null : h("div", { class: "row-label" }, `From ${beaten.name}`),
+      done ? null : h("div", { class: "squad-row" }, ...theirs.map((p) => proCard(withHeroes([p])[0], { compact: true, picked: inP === p ? true : undefined, onclick: () => { inP = inP === p ? null : p; draw(); } }))),
+      done ? null : h("div", { class: "row-label" }, "Your five"),
+      done ? null : h("div", { class: "squad-row" }, ...roster.map((p) => proCard(withHeroes([p])[0], { compact: true, picked: outP === p ? true : undefined, onclick: () => { outP = outP === p ? null : p; draw(); } }))),
+      done ? null : h("div", { class: "cta" }, h("button", { class: "btn", type: "button", disabled: inP && outP ? undefined : true, onclick: () => {
+        if (!inP || !outP) return;
+        sign(proKey(inP), proKey(outP));
+        done = `Signed ${inP.name} from ${beaten.name}. ${outP.name} leaves the team.`;
+        draw();
+      } }, inP && outP ? `Sign ${inP.name}, release ${outP.name}` : "Pick two players")),
+    ].filter((x): x is HTMLElement => !!x));
+  };
+  draw();
+  return el;
 }
 
 function sparkline(chances: (number | null)[]): HTMLElement | null {

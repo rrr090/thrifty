@@ -5,7 +5,8 @@ import {
   brief, callTimeout, CAP, deserialize, finishRound, isOver, KITS, makePlan, newGame, phase, serialize, startRound, teamCall, ultReady,
   type Difficulty, type Game,
 } from "../src/game/sim";
-import { CIRCUIT, SWING } from "../src/game/world";
+import { leagueFrom } from "../src/game/league";
+import { SWING } from "../src/game/world";
 
 const root = new URL("../public/data/", import.meta.url);
 const model = JSON.parse(readFileSync(new URL("model.json", root), "utf8"));
@@ -20,6 +21,7 @@ function engine() {
   return e;
 }
 const E = engine();
+const league = leagueFrom(JSON.parse(readFileSync(new URL("pros.json", root), "utf8")));
 
 type Bot = (g: Game, mix: number[] | null) => number;
 const solverBot: Bot = (g, mix) => {
@@ -64,11 +66,29 @@ describe("captain mode", () => {
     for (let s = 1; s <= 30; s++) await playMap(s, solverBot);
   });
 
-  it("plays maps against every circuit team on every map", async () => {
-    for (const [i, team] of CIRCUIT.entries())
-      for (const map of ["foundry", "lagoon", "citadel"])
-        await playMap(500 + i * 7 + map.length, solverBot, team.difficulty, undefined, { team, map, heroes: ["tally", "quill", "bastion", "rook", "nyx"] });
+  it("plays maps between real 2026 teams on every map", async () => {
+    expect(league.teams.length).toBeGreaterThan(40);
+    for (const t of league.teams) {
+      expect(t.players).toHaveLength(5);
+      expect(new Set(t.players.map((p) => p.hero)).size).toBe(5);
+    }
+    for (let i = 0; i < 12; i++) {
+      const us = league.teams[(i * 5) % league.teams.length], team = league.teams[(i * 7 + 3) % league.teams.length];
+      for (const map of ["foundry", "lagoon", "citadel"]) await playMap(500 + i * 7 + map.length, solverBot, 1, undefined, { us: us.players, team, map });
+    }
   });
+
+  it("better real teams win more", async () => {
+    const top = league.teams.slice().sort((a, b) => b.rating - a.rating);
+    const best = top[0], worst = top[top.length - 1], mid = top[Math.floor(top.length / 2)];
+    let w = 0, l = 0;
+    for (let s = 0; s < 150; s++) {
+      if ((await playMap(7000 + s, solverBot, 1, undefined, { us: mid.players, team: worst })).won) w++;
+      if ((await playMap(8000 + s, solverBot, 1, undefined, { us: mid.players, team: best })).won) l++;
+    }
+    console.log({ vsWorst: w / 150, vsBest: l / 150 });
+    expect(w / 150).toBeGreaterThan(l / 150);
+  }, 120_000);
 
   it("a saved map picks up exactly where it was", async () => {
     const g = newGame({ seed: 42 });
