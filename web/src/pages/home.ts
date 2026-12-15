@@ -2,7 +2,7 @@ import { getJSON, h, link, mixBar, legendBuys, pct } from "../ui";
 import { loadQuiz, questionCard } from "./play";
 
 const TOOLS: [string, string, string][] = [
-  ["#/captain", "Captain mode", "A full map where you call every buy, every drop and every retake. Can you out-buy the solver?"],
+  ["#/", "Back to the game", "Captain five heroes through a full map. Every buy, every plan, every retake is your call."],
   ["#/play", "Play the quiz", "Ten real pro buy rounds. Make the call, then see who was right."],
   ["#/coach", "Ask the coach", "Plug in the score and both banks. Get the buy, solved on the spot."],
   ["#/cheatsheet", "Cheat sheet", "A blackjack-style card for when to save and when to go all in."],
@@ -22,14 +22,14 @@ export async function home(main: HTMLElement) {
   main.append(
     h("div", { class: "hero-grid" },
       h("div", {},
-        h("div", { class: "kicker" }, "A Valorant economy side project"),
+        h("div", { class: "kicker" }, "The Lab: the real pro data behind the game"),
         h("h1", {}, "Save or force?"),
         h("p", { class: "big-line" },
           "Every round starts with the same argument in voice comms. I turned it into a game between the two teams, solved it for every score and bank, then checked every pro buy since 2021 against the answer."),
         h("p", { class: "big-line" },
           "Turns out pros leave about ", h("b", { class: "gold" }, `${Math.round(s.cost_per_team_map * 100)}%`),
           " of their chance to win each map in the buy menu."),
-        h("div", { class: "cta" }, link("#/captain", "Play Captain mode", "btn"), link("#/play", "Quick quiz", "btn ghost"))),
+        h("div", { class: "cta" }, link("#/play", "Play the quiz", "btn"), link("#/", "Back to the game", "btn ghost"))),
       h("div", {}, h("div", { class: "row-label" }, "Try one. This really happened:"), questionCard(classic))),
   );
 

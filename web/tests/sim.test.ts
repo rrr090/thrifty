@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../src/engine";
 import {
-  brief, CAP, finishRound, isOver, KITS, makePlan, newGame, phase, startRound, teamCall, type Difficulty, type Game,
+  brief, callTimeout, CAP, deserialize, finishRound, isOver, KITS, makePlan, newGame, phase, serialize, startRound, teamCall, ultReady,
+  type Difficulty, type Game,
 } from "../src/game/sim";
+import { CIRCUIT, SWING } from "../src/game/world";
 
 const root = new URL("../public/data/", import.meta.url);
 const model = JSON.parse(readFileSync(new URL("model.json", root), "utf8"));
@@ -29,20 +31,29 @@ const solverBot: Bot = (g, mix) => {
 const alwaysFull: Bot = () => 3;
 const alwaysSave: Bot = () => 0;
 
-async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retake = (r: number) => r >= 0.22) {
-  const g = newGame({ seed, difficulty });
-  let losses = 0;
+async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retake = (r: number) => r >= 0.22, opts: Parameters<typeof newGame>[0] = {}) {
+  const g = newGame({ seed, difficulty, ...opts });
   while (!g.over) {
     expect(g.round).toBeLessThan(80);
+    if (g.morale[0] <= -3) callTimeout(g);
     const b = await brief(g, E);
-    const kits = teamCall(g, bot(g, b.usMix));
+    const call = bot(g, b.usMix);
+    const kits = teamCall(g, call);
     const plan = makePlan(g.us, kits);
     expect(plan.ok).toBe(true);
-    const pd = startRound(g, E, b, kits);
+    // Random plan; ults on real buys, like the enemy.
+    const ults = call >= 2 || phase(g) !== "normal" ? [...g.us.keys()].filter((i) => ultReady(g.us[i])) : [];
+    const pd = startRound(g, E, b, kits, { tactic: Math.floor(g.rng() * 4), ults });
     const log = finishRound(g, E, pd, pd.call ? (retake(pd.call.r) ? "retake" : "save") : null);
     for (const m of log.money) { expect(m.after).toBeGreaterThanOrEqual(0); expect(m.after).toBeLessThanOrEqual(CAP); }
     for (const p of g.them) { expect(p.bank).toBeGreaterThanOrEqual(0); expect(p.bank).toBeLessThanOrEqual(CAP); }
-    if (!log.won) losses++;
+    // The kill feed agrees with who is alive and who got paid for kills.
+    const kills = log.events.filter((e) => e.t === "kill");
+    expect(kills.filter((e) => e.t === "kill" && !e.us).length).toBe(5 - log.usAlive);
+    expect(kills.filter((e) => e.t === "kill" && e.us).length).toBe(5 - log.themAlive);
+    expect(log.money.reduce((s, m) => s + m.kills, 0)).toBe(5 - log.themAlive);
+    expect(log.events.filter((e) => e.t === "plant").length).toBe(log.planted ? 1 : 0);
+    expect(log.events[log.events.length - 1].t).toBe("end");
   }
   expect(isOver(g.score)).toBe(true);
   return { won: g.score[0] > g.score[1], g };
@@ -51,6 +62,31 @@ async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retak
 describe("captain mode", () => {
   it("plays legal maps to the end", async () => {
     for (let s = 1; s <= 30; s++) await playMap(s, solverBot);
+  });
+
+  it("plays maps against every circuit team on every map", async () => {
+    for (const [i, team] of CIRCUIT.entries())
+      for (const map of ["foundry", "lagoon", "citadel"])
+        await playMap(500 + i * 7 + map.length, solverBot, team.difficulty, undefined, { team, map, heroes: ["tally", "quill", "bastion", "rook", "nyx"] });
+  });
+
+  it("a saved map picks up exactly where it was", async () => {
+    const g = newGame({ seed: 42 });
+    for (let r = 0; r < 5; r++) {
+      const b = await brief(g, E);
+      finishRound(g, E, startRound(g, E, b, teamCall(g, 3), { tactic: 1 }), "save");
+    }
+    const copy = deserialize(serialize(g));
+    const [b1, b2] = [await brief(g, E), await brief(copy, E)];
+    const l1 = finishRound(g, E, startRound(g, E, b1, teamCall(g, 2), { tactic: 0 }), "retake");
+    const l2 = finishRound(copy, E, startRound(copy, E, b2, teamCall(copy, 2), { tactic: 0 }), "retake");
+    expect(l2).toEqual(l1);
+  });
+
+  it("the plan table has no free win", () => {
+    // Every attack plan loses to some setup and every setup loses to some attack plan.
+    for (let a = 0; a < 4; a++) expect(Math.min(...SWING[a])).toBeLessThan(0);
+    for (let d = 0; d < 4; d++) expect(Math.max(...SWING.map((r) => r[d]))).toBeGreaterThan(0);
   });
 
   it("pistol rounds use the 800 kit and half time resets money", async () => {

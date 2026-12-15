@@ -1,12 +1,21 @@
-# Thrifty: save or force?
+# Thrifty: captain the buy
 
-**Play it: https://rrr090.github.io/thrifty/** (Captain mode: https://rrr090.github.io/thrifty/#/captain)
+**Play it: https://rrr090.github.io/thrifty/**
 
-Every Valorant round starts with the same voice-comms argument: save, force or full buy? Thrifty settles it. It turns the buy phase into a game between the two teams, solves that game for every score and bank, and then checks every pro buy since 2021 against the answer.
+Thrifty is a browser tactical game where you are the in-game leader. You lead five heroes through a full map, first to 13, and every round you make the calls: who buys what and who drops whom, which site to hit or stack, when to use ults and timeouts, and whether to throw it all into a late retake or save the guns. Each round plays out on a top-down map with moving heroes, tracers, the spike and a kill feed.
 
-The site is built to be played with. **Captain mode** is a full map where you lead a five-player squad against an AI captain that buys like the solved game: you pick every player's kit, drops happen from rich teammates to poor ones, you only get a rough read of the enemy's bank, and when a round is slipping you choose between a risky retake and saving the guns. Your squad has quirks (a hothead who sometimes ignores save calls, a clutch player, a sniper), the analyst (the solver) can be asked three times a map, and the end screen grades your buys against the solver. Both squads play by the same per-player rules, so only the calls differ. A bot that buys exactly like the solver wins about 52% of maps on Normal, always full buying wins about 47%, and always saving wins none (`web/tests/sim.test.ts`, 600 maps each).
+It runs on a real model. The buy phase of Valorant is solved here as a game between the two teams, built from 75,000+ VCT pro rounds, and the enemy captain buys from that solution. Round odds come from the same round model, and how rounds end (who survives, whether the spike goes down) is drawn from real pro rounds with the same kind of buys.
 
-There is also a **save-or-force quiz** on real pro rounds, a **coach** that solves any spot you type in, a blackjack-style **cheat sheet**, **hot takes** on where pros throw in the buy menu (each checked against real matches), **team report cards** with letter grades, and **replays** of every pro map's economy.
+- **12 original heroes** (drawn in SVG, not any real game's agents) in five roles. Each has an aim rating, a passive (Hothead, Clutch, Drone Feed, Pistol Wizard, Bookkeeper and others) and an ult that charges on kills, deaths and plants: extra fight strength, scouting the enemy's plan, smokes that cancel a bad read, a team lockdown, a revive, or a payday.
+- **Plans.** Hit A, Hit B, Split or Slow default on attack; Stack A, Stack B, Spread out or Push mid on defense. Every plan beats some and loses to others (`web/src/game/world.ts`).
+- **Six enemy teams** with habits you can scout and exploit (one never saves, one always rushes B, some counter whatever you run most). Beat them in the **Circuit** to unlock heroes.
+- **Daily map**: same squad, opponent and seed for everyone, with a shareable result.
+- Per-player money exactly like the game (win 3,000, loss bonus 1,900/2,400/2,900, survivors of a lost round get 1,000 and keep their gear, 9k cap), momentum and timeouts, three maps, an analyst you can ask three times a map, and an end screen that grades your buys against the solver.
+- Progress and a map in progress are saved in the browser.
+
+Balance is checked in `web/tests/sim.test.ts`: a bot that buys like the solver and picks plans at random wins about 49% of maps against an equal team (it doesn't matter whether ults, momentum or plans are switched off), about 70% against the first circuit team and under 40% against the last. Always saving wins none.
+
+The data behind it lives on in the **Lab** (`#/lab`): a save-or-force **quiz** on real pro rounds, a **coach** that solves any spot you type in, a blackjack-style **cheat sheet**, **hot takes** on where pros throw in the buy menu (each checked against real matches), **team report cards** and **replays** of every pro map's economy.
 
 **Results (VCT top tier, 75,526 rounds graded):**
 
