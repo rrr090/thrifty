@@ -7,7 +7,9 @@
 
 import { Engine, type Advice, type Situation } from "../engine";
 import { ROLE_ULT, type Passive, type Role } from "./roles";
-import { MAPS, SCRIMS, SWING, type Pro, type Team } from "./world";
+import { choreoInit, choreoRun, type Beat, type Choreo } from "./choreo";
+import { navOf } from "./nav";
+import { MAP, MAPS, SCRIMS, SWING, type Pro, type Team } from "./world";
 
 export const WEAPONS = [
   { name: "Sidearm", value: 0 },
@@ -354,6 +356,8 @@ export interface Pending {
   call: Call | null;
   events: Ev[];   // up to the late call
   preUs: boolean[]; preThem: boolean[]; // alive before the enemy's late call
+  beats: Beat[]; start: { us: string[]; them: string[] }; choreo: Choreo;
+  usPow: number[]; thPow: number[]; usW: number[]; thW: number[];
 }
 export interface Money { name: string; role: Role; before: number; spent: number; after: number; why: string; alive: boolean; kills: number; weapon: number; armor: number }
 export interface RoundLog {
@@ -368,6 +372,7 @@ export interface RoundLog {
   usAlive: number; themAlive: number; planted: boolean;
   money: Money[]; themBankAfter: number; drops: Drop[]; hotheads: number[];
   events: Ev[];
+  beats: Beat[];  // after the late call (the round's start is in Pending)
   themTimeout: boolean;
 }
 
@@ -401,37 +406,6 @@ function pickAlive(players: Player[], plan: Plan, n: number, rng: () => number):
 function trim(alive: boolean[], keep: number): boolean[] {
   let c = 0;
   return alive.map((a) => a && c++ < keep);
-}
-
-/** Kill by kill, from one alive state to another. A team's last player can't fall while they still have kills to make. */
-function fight(rng: () => number, usFrom: boolean[], usTo: boolean[], thFrom: boolean[], thTo: boolean[],
-  usPow: number[], thPow: number[], usW: number[], thW: number[]): Ev[] {
-  const ua = usFrom.slice(), ta = thFrom.slice();
-  const shuffle = (xs: number[]) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
-  const ud = shuffle([...usFrom.keys()].filter((i) => usFrom[i] && !usTo[i]));
-  const td = shuffle([...thFrom.keys()].filter((i) => thFrom[i] && !thTo[i]));
-  const evs: Ev[] = [];
-  const pick = (alive: boolean[], pow: number[]) => sample(pow.map((p, i) => (alive[i] ? p : 0)), rng());
-  for (let guard = 0; guard < 20 && (ud.length || td.length); guard++) {
-    const cu = count(ua), ct = count(ta);
-    const canU = ud.length > 0 && ct > 0 && !(cu === 1 && td.length > 0);
-    const canT = td.length > 0 && cu > 0 && !(ct === 1 && ud.length > 0);
-    let ourLoss: boolean;
-    if (canU && canT) ourLoss = rng() < ud.length / (ud.length + td.length);
-    else if (canU) ourLoss = true;
-    else if (canT) ourLoss = false;
-    else break;
-    if (ourLoss) {
-      const victim = ud.pop()!, killer = pick(ta, thPow);
-      ua[victim] = false;
-      evs.push({ t: "kill", us: false, killer, victim, weapon: thW[killer] });
-    } else {
-      const victim = td.pop()!, killer = pick(ua, usPow);
-      ta[victim] = false;
-      evs.push({ t: "kill", us: true, killer, victim, weapon: usW[killer] });
-    }
-  }
-  return evs;
 }
 
 /** Lock in the buy and the plan, and play the round up to the late call (if there is one). */
@@ -537,25 +511,14 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
     ps.map((p, i) => kitValue(p, pl.kits[i]) * playerMult(p, pl.kits[i], { attack, ph, ult: ults.includes(i) }) + 400);
   const usPow = pow(g.us, plan, ultsUs, usAttack), thPow = pow(g.them, themPlan, ultsThem, !usAttack);
   const usW = g.us.map((p, i) => heldWeapon(p, plan.kits[i])), thW = g.them.map((p, i) => heldWeapon(p, themPlan.kits[i]));
-  const all = [true, true, true, true, true];
-  const events = fight(rng, all, usAlive, all, themAlive, usPow, thPow, usW, thW);
-  if (planted) {
-    // The spike goes down somewhere after the opening fights, while an attacker is still up.
-    const atkAlive = all.slice();
-    const valid: number[] = [];
-    for (let i = 0; i <= events.length; i++) {
-      if (atkAlive.some(Boolean)) valid.push(i);
-      const e = events[i];
-      if (e && e.t === "kill" && e.us !== usAttack) atkAlive[e.victim] = false;
-    }
-    const late = valid.filter((i) => i >= Math.ceil(events.length * 0.35));
-    const at = (late.length ? late : valid)[Math.floor(rng() * (late.length ? late.length : valid.length))] ?? 0;
-    const alive = all.slice();
-    for (let i = 0; i < at; i++) { const e = events[i]; if (e.t === "kill" && e.us !== usAttack) alive[e.victim] = false; }
-    const ups = [...alive.keys()].filter((i) => alive[i]);
-    events.splice(at, 0, { t: "plant", us: usAttack, by: ups[Math.floor(rng() * ups.length)] ?? 0, site });
-  }
-  events.push(...revives);
+  // How it plays out on the map: routes, rotations, fights only between players in contact.
+  const nav = navOf(MAP[g.map] ?? MAPS[0]);
+  const choreo = choreoInit(nav, usAttack, atkT, defT, site);
+  const start = { us: choreo.us.slice(), them: choreo.them.slice() };
+  const beats = choreoRun(choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow, thPow, usW, thW, plant: planted, converge: false });
+  if (revives.length) beats.push({ us: choreo.us.slice(), them: choreo.them.slice(), ev: revives });
+  const events = beats.flatMap((x) => x.ev);
+
 
   const pd: Pending = {
     round: g.round, usAttack, phase: ph, plan, hotheads, themCall, themPlan,
@@ -564,6 +527,7 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
     won, usAlive, themAlive, planted,
     rhoUs: won ? sc[4] : sc[5], rhoThem: won ? sc[5] : sc[4],
     aiCall: null, call: null, events, preUs: usAlive, preThem: themAlive,
+    beats, start, choreo, usPow, thPow, usW, thW,
   };
   const nu = count(usAlive), nt = count(themAlive);
   if (won && nt > 0) {
@@ -629,11 +593,9 @@ export function finishRound(g: Game, _engine: Engine, pd: Pending, decision: "re
     }
   } else if (pd.call) call = "saved";
 
-  // The rest of the fight: their late call, or ours.
-  const pow = (ps: Player[], pl: Plan) => ps.map((p, i) => kitValue(p, pl.kits[i]) * playerMult(p, pl.kits[i]) + 400);
-  const usW = g.us.map((p, i) => heldWeapon(p, pd.plan.kits[i])), thW = g.them.map((p, i) => heldWeapon(p, pd.themPlan.kits[i]));
-  const events = pd.events.slice();
-  events.push(...fight(rng, pd.preUs, usAlive, pd.preThem, themAlive, pow(g.us, pd.plan), pow(g.them, pd.themPlan), usW, thW));
+  const nav = navOf(MAP[g.map] ?? MAPS[0]);
+  const post = choreoRun(pd.choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow: pd.usPow, thPow: pd.thPow, usW: pd.usW, thW: pd.thW, plant: false, converge: true });
+  const events = [...pd.events, ...post.flatMap((x) => x.ev)];
   const atkWon = won === pd.usAttack;
   const loserAlive = count(won ? themAlive : usAlive);
   const endKind = call === "saved" ? "saved" : pd.planted ? (atkWon ? "boom" : "defuse") : loserAlive === 0 ? "elim" : "time";
@@ -676,7 +638,7 @@ export function finishRound(g: Game, _engine: Engine, pd: Pending, decision: "re
     chanceBefore: pd.chanceBefore, grade: pd.grade, call, aiCall: pd.aiCall,
     usAlive: count(usAlive), themAlive: count(themAlive), planted: pd.planted,
     money, themBankAfter: bankOf(g.them), drops: pd.plan.drops, hotheads: pd.hotheads,
-    events, themTimeout,
+    events, beats: post, themTimeout,
   };
   g.log.push(log);
   advance(g);

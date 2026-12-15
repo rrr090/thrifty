@@ -4,6 +4,7 @@ import { Engine } from "../engine";
 import { mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker, token } from "../game/cards";
 import { PASSIVES, ROLE_ULT, ULT_TEXT } from "../game/roles";
 import { loadLeague, proKey, type League } from "../game/league";
+import type { Beat } from "../game/choreo";
 import { Arena, weaponSvg } from "../game/mapview";
 import {
   clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rosterOf, saveMatch, sign,
@@ -404,37 +405,30 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pendin
   for (const i of pd.ultsUs) note(`${g.us[i].name}: ${ROLE_ULT[g.us[i].role].name}!`, "gold");
   for (const i of pd.ultsThem) note(`${g.them[i].name} (${g.team.tag}) pops ${ROLE_ULT[g.them[i].role].name}.`, "bad");
   await wait(250);
-  arena.setup();
-  await wait(1200);
-  // Plans revealed.
+  // Opening spots for both plans.
+  arena.step(pd.start);
+  await wait(1100);
   (head.querySelector(".reveal-t") as HTMLElement).textContent = tacticName(!atk, pd.themTactic);
   arena.say(pd.swing > 0.15 ? `Read them! They ran ${tacticName(!atk, pd.themTactic)}` : pd.countered ? `They read you: ${tacticName(!atk, pd.themTactic)}` : `They ran ${tacticName(!atk, pd.themTactic)}`);
   if (pd.swing > 0.15) note(`Your ${tacticName(atk, pd.usTactic).toLowerCase()} beat their ${tacticName(!atk, pd.themTactic).toLowerCase()}.`, "good");
   else if (pd.countered) note(`Their ${tacticName(!atk, pd.themTactic).toLowerCase()} was ready for your ${tacticName(atk, pd.usTactic).toLowerCase()}${pd.swing === 0 ? ", but your smokes covered it" : ""}.`, "bad");
-  arena.execute();
-  await wait(900);
 
-  const play = async (evs: Ev[]) => {
-    let kills = 0;
-    const total = evs.filter((e) => e.t === "kill").length;
-    let collapsed = false;
-    for (const e of evs) {
-      if (e.t === "kill") {
-        arena.kill(e.us, e.killer, e.victim, e.weapon);
-        kills++;
-        if (!collapsed && kills >= Math.ceil(total / 2)) { arena.collapse(0.5); collapsed = true; }
-        await wait(700);
-      } else if (e.t === "plant") {
-        arena.plant(e.us, e.by);
-        arena.collapse(0.6); collapsed = true;
-        await wait(900);
-      } else if (e.t === "revive") {
-        arena.revive(e.us, e.who, e.by);
-        await wait(700);
+  // Beat by beat: everyone walks one corridor, then any fight in reach happens.
+  const play = async (beats: Beat[]) => {
+    for (const bt of beats) {
+      arena.step(bt);
+      const fights = bt.ev.filter((e) => e.t !== "end");
+      await wait(fights.length ? 520 : 380);
+      for (const e of fights) {
+        if (e.t === "kill") arena.kill(e.us, e.killer, e.victim, e.weapon);
+        else if (e.t === "plant") arena.plant(e.us, e.by);
+        else if (e.t === "revive") arena.revive(e.us, e.who, e.by);
       }
+      if (fights.length) await wait(e2ms(fights));
     }
   };
-  await play(pd.events);
+  const e2ms = (evs: Ev[]) => (evs.some((e) => e.t === "plant") ? 800 : 520);
+  await play(pd.beats);
 
   let decision: "retake" | "save" | null = null;
   if (pd.call) {
@@ -447,8 +441,7 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pendin
   }
   const log = finishRound(g, engine, pd, decision);
   const rest = log.events.slice(pd.events.length);
-  arena.collapse(0.8);
-  await play(rest);
+  await play(log.beats);
   if (pd.aiCall?.tried) note(pd.aiCall.won ? "…and they steal it." : "…and you shut it down.", pd.aiCall.won ? "bad" : "good");
   if (log.call === "retake-won") note("…and it works. Round stolen!", "good");
   if (log.call === "retake-lost") note("…and it doesn't work.", "bad");

@@ -3,6 +3,7 @@ import { h } from "../ui";
 import { avatarSvg, ROLE_ULT } from "./roles";
 import type { Game, Pending, Player } from "./sim";
 import { heldWeapon, WEAPONS } from "./sim";
+import { navOf, type Nav } from "./nav";
 import { MAP, type GameMap, type Pt } from "./world";
 
 const H = 64; // map box is 100 x 64
@@ -51,9 +52,6 @@ export function mapSvg(m: GameMap, opts: { labels?: boolean } = {}): string {
   </svg>`;
 }
 
-const SPOTS: Pt[] = [[0, 0], [3.4, 2.2], [-3.4, 2.2], [2.6, -3], [-2.6, -3]];
-const around = (p: Pt, i: number, s = 1): Pt => [p[0] + SPOTS[i % 5][0] * s, p[1] + SPOTS[i % 5][1] * s];
-const toward = (a: Pt, b: Pt, f: number): Pt => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 
 interface Tok { el: HTMLElement; pos: Pt; alive: boolean; us: boolean; i: number }
 
@@ -66,9 +64,11 @@ export class Arena {
   private spikeEl: HTMLElement | null = null;
   us: Tok[]; them: Tok[];
   m: GameMap;
+  nav: Nav;
 
   constructor(private g: Game, private pd: Pending) {
     this.m = MAP[g.map];
+    this.nav = navOf(this.m);
     this.layer = h("div", { class: "tok-layer" });
     this.fx = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${H}" class="fx"></svg>`, "image/svg+xml").documentElement as unknown as SVGSVGElement;
     this.toast = h("div", { class: "arena-toast" });
@@ -76,13 +76,12 @@ export class Arena {
     board.append(this.fx as unknown as Node, this.layer, this.toast);
     this.feed = h("ol", { class: "killfeed", "aria-live": "polite", "aria-label": "Kill feed" });
     this.el = h("div", { class: "arena" }, board, this.feed);
-    const atkSpawn = this.m.atk, defSpawn = this.m.def;
     const mk = (us: boolean) => (us ? g.us : g.them).map((p, i) => {
       const el = h("div", { class: `tok ${us ? "us" : "them"}`, title: p.name },
         h("div", { class: "tok-face", html: avatarSvg(p.role, us ? SIDE.us : SIDE.them) }),
         h("span", { class: "tok-name" }, p.name));
       const atk = us === pd.usAttack;
-      const tok: Tok = { el, pos: around(atk ? atkSpawn : defSpawn, i, 1.1), alive: true, us, i };
+      const tok: Tok = { el, pos: this.zonePt(atk ? this.nav.atk : this.nav.def, us, i), alive: true, us, i };
       this.layer.append(el);
       this.place(tok, tok.pos, true);
       return tok;
@@ -99,58 +98,24 @@ export class Arena {
     if (instant) { void t.el.offsetWidth; t.el.style.transition = ""; }
   }
 
-  get attackers() { return this.pd.usAttack ? this.us : this.them; }
-  get defenders() { return this.pd.usAttack ? this.them : this.us; }
-  private sitePt(s: "A" | "B" = this.pd.site) { return s === "A" ? this.m.A : this.m.B; }
-  private lane(s: "A" | "B") { return s === "A" ? this.m.laneA : this.m.laneB; }
-
-  /** Everyone takes their opening spots for this round's plans. */
-  setup() {
-    const m = this.m, pd = this.pd;
-    const atkT = pd.usAttack ? pd.usTactic : pd.themTactic;
-    const defT = pd.usAttack ? pd.themTactic : pd.usTactic;
-    const midDef: Pt = [m.mid[0], m.mid[1] - 6];
-    const push: Pt = m.laneMid[1];
-    const plans: Pt[][] = [
-      [m.A, m.A, m.A, midDef, m.B], [m.B, m.B, m.B, midDef, m.A],
-      [m.A, m.A, midDef, m.B, m.B], [m.A, push, push, push, m.B],
-    ];
-    this.defenders.forEach((t, i) => this.place(t, around(plans[defT][i], i, 1.3)));
-    const s = pd.site;
-    const atkPlans: Pt[][] = [
-      Array(5).fill(m.laneA[1]), Array(5).fill(m.laneB[1]),
-      [this.lane(s)[1], this.lane(s)[1], this.lane(s)[1], m.laneMid[1], m.laneMid[1]],
-      [m.laneA[1], m.laneMid[0], m.laneMid[1], m.laneMid[1], m.laneB[1]],
-    ];
-    this.attackers.forEach((t, i) => this.place(t, around(atkPlans[atkT][i], i, 1.2)));
+  /** Where a player stands in a zone: small per-player offsets so a stack of players stays readable. */
+  private zonePt(zone: string, us: boolean, i: number): Pt {
+    const p = this.nav.nodes[zone] ?? this.m.mid;
+    // A small ring per side, the two sides a step apart, so a fight in one zone still reads.
+    const ang = (i / 5) * Math.PI * 2 + (us ? 0 : Math.PI / 5);
+    return [p[0] + Math.cos(ang) * 2.1 + (us ? -1.6 : 1.6), p[1] + Math.sin(ang) * 1.7];
   }
 
-  /** Attackers commit to the site entrance; defenders brace. */
-  execute() {
-    const s = this.pd.site;
-    const atkT = this.pd.usAttack ? this.pd.usTactic : this.pd.themTactic;
-    this.attackers.forEach((t, i) => {
-      if (!t.alive) return;
-      const viaMid = atkT === 2 && i >= 3;
-      this.place(t, around(viaMid ? toward(this.m.laneMid[2], this.sitePt(s), 0.35) : this.lane(s)[2], i, 1.2));
-    });
-  }
-
-  /** Everyone left alive collapses on the site. */
-  collapse(f = 0.75) {
-    const site = this.sitePt();
-    [...this.attackers, ...this.defenders].forEach((t, i) => {
-      if (!t.alive) return;
-      this.place(t, around(toward(t.pos, site, f), i, 0.9));
-    });
+  /** Everyone walks to their zone for this beat (one corridor at most). */
+  step(b: { us: string[]; them: string[] }) {
+    this.us.forEach((t, i) => { if (t.alive) this.place(t, this.zonePt(b.us[i], true, i)); });
+    this.them.forEach((t, i) => { if (t.alive) this.place(t, this.zonePt(b.them[i], false, i)); });
   }
 
   kill(usKiller: boolean, killer: number, victim: number, weapon: number) {
     const k = (usKiller ? this.us : this.them)[killer];
     const v = (usKiller ? this.them : this.us)[victim];
     if (!k || !v) return;
-    // Pull the two a little closer so the fight reads.
-    this.place(k, toward(k.pos, v.pos, 0.25));
     const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
     line.setAttribute("x1", String(k.pos[0])); line.setAttribute("y1", String(k.pos[1]));
     line.setAttribute("x2", String(v.pos[0])); line.setAttribute("y2", String(v.pos[1]));
@@ -170,9 +135,9 @@ export class Arena {
   private av(p: Player, us: boolean) { return avatarSvg(p.role, us ? SIDE.us : SIDE.them); }
 
   plant(usPlanted: boolean, by: number) {
-    const site = this.sitePt();
+    const site = this.nav.nodes[this.nav.site[this.pd.site]];
     const t = (usPlanted ? this.us : this.them)[by];
-    if (t) this.place(t, site);
+    if (t) this.place(t, this.zonePt(this.nav.site[this.pd.site], usPlanted, by));
     this.spikeEl?.remove();
     this.spikeEl = h("div", { class: "spike planted", style: { left: `${site[0]}%`, top: `${(site[1] / H) * 100}%` } });
     this.layer.append(this.spikeEl);
