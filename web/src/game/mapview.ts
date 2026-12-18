@@ -1,7 +1,7 @@
 // The top-down round view: a map, ten player tokens, tracers, the spike and a kill feed.
 import { h } from "../ui";
 import { avatarSvg, ROLE_ULT } from "./roles";
-import type { Game, Pending, Player } from "./sim";
+import type { Game, Opening, Player } from "./sim";
 import { heldWeapon, WEAPONS } from "./sim";
 import { navOf, spot, type Nav } from "./nav";
 import { MAP, type GameMap, type Pt } from "./world";
@@ -54,7 +54,7 @@ export class Arena {
   m: GameMap;
   nav: Nav;
 
-  constructor(private g: Game, private pd: Pending) {
+  constructor(private g: Game, pd: Opening) {
     this.m = MAP[g.map];
     this.nav = navOf(this.m);
     this.layer = h("div", { class: "tok-layer" });
@@ -63,7 +63,7 @@ export class Arena {
     const board = h("div", { class: "arena-map", html: mapSvg(this.m) });
     board.append(this.fx as unknown as Node, this.layer, this.toast);
     this.feed = h("ol", { class: "killfeed", "aria-live": "polite", "aria-label": "Kill feed" });
-    this.el = h("div", { class: "arena" }, board, this.feed);
+    this.el = h("div", { class: "arena" }, board, h("div", { class: "arena-side" }, this.feed));
     const mk = (us: boolean) => (us ? g.us : g.them).map((p, i) => {
       const el = h("div", { class: `tok ${us ? "us" : "them"}`, title: p.name },
         h("div", { class: "tok-face", html: avatarSvg(p.role, us ? SIDE.us : SIDE.them) }),
@@ -96,6 +96,11 @@ export class Arena {
     alive.forEach((t) => this.place(t, spot(this.nav, (t.us ? b.us : b.them)[t.i], t.us, t.i)));
   }
 
+  /** Fog of war: only these enemies show on the map (the dead stay visible). */
+  show(enemies: number[] | "all") {
+    this.them.forEach((t) => t.el.classList.toggle("fog", t.alive && enemies !== "all" && !enemies.includes(t.i)));
+  }
+
   kill(usKiller: boolean, killer: number, victim: number, weapon: number) {
     const k = (usKiller ? this.us : this.them)[killer];
     const v = (usKiller ? this.them : this.us)[victim];
@@ -108,6 +113,7 @@ export class Arena {
     setTimeout(() => line.remove(), 900);
     k.el.classList.remove("shot"); void k.el.offsetWidth; k.el.classList.add("shot");
     v.alive = false;
+    k.el.classList.remove("fog"); v.el.classList.remove("fog");
     v.el.classList.add("dead");
     const kp = (usKiller ? this.g.us : this.g.them)[killer], vp = (usKiller ? this.g.them : this.g.us)[victim];
     this.feed.prepend(h("li", { class: usKiller ? "us" : "them" },
@@ -118,14 +124,14 @@ export class Arena {
 
   private av(p: Player, us: boolean) { return avatarSvg(p.role, us ? SIDE.us : SIDE.them); }
 
-  plant(usPlanted: boolean, by: number) {
-    const site = this.nav.nodes[this.nav.site[this.pd.site]];
+  plant(usPlanted: boolean, by: number, where: "A" | "B") {
+    const site = this.nav.nodes[this.nav.site[where]];
     const t = (usPlanted ? this.us : this.them)[by];
-    if (t) this.place(t, spot(this.nav, this.nav.site[this.pd.site], usPlanted, by));
+    if (t) this.place(t, spot(this.nav, this.nav.site[where], usPlanted, by));
     this.spikeEl?.remove();
     this.spikeEl = h("div", { class: "spike planted", style: { left: `${site[0]}%`, top: `${(site[1] / H) * 100}%` } });
     this.layer.append(this.spikeEl);
-    this.say(`Spike planted on ${this.pd.site}`);
+    this.say(`Spike planted on ${where}`);
   }
 
   revive(us: boolean, who: number, by: number) {
@@ -147,7 +153,7 @@ export class Arena {
   }
 
   /** Small loadout row (gun icons) under the map. */
-  static loadouts(g: Game, pd: Pending): HTMLElement {
+  static loadouts(g: Game, pd: Opening): HTMLElement {
     const row = (us: boolean) => h("div", { class: `lo-row ${us ? "us" : "them"}` },
       ...(us ? g.us : g.them).map((p, i) => {
         const kit = (us ? pd.plan : pd.themPlan).kits[i];

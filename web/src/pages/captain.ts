@@ -5,15 +5,17 @@ import { mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker, token 
 import { PASSIVES, ROLE_ULT, ULT_TEXT } from "../game/roles";
 import { loadLeague, proKey, type League } from "../game/league";
 import { walkIn, type Beat } from "../game/choreo";
+import { aimedAt, LEANS, other, spotted, type Habit, type Lean, type Site } from "../game/mid";
+import { hops, type Nav } from "../game/nav";
 import { Arena, weaponSvg } from "../game/mapview";
 import {
   clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rosterOf, saveMatch, sign,
   STAGES, startRun, today, type Mode,
 } from "../game/progress";
 import {
-  brief, callKits, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, phase,
-  startRound, TEAM_CALLS, teamBuyName, ultCost, ultReady, usAttacking, WEAPONS,
-  type Briefing, type Difficulty, type Ev, type Game, type Kit, type Pending, type Player, type RoundLog,
+  brief, callKits, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, openRound, phase,
+  resolveCall, TEAM_CALLS, teamBuyName, theirCalls, ultCost, ultReady, usAttacking, WEAPONS,
+  type Briefing, type Difficulty, type Ev, type Game, type Kit, type MidCall, type Opening, type Pending, type Player, type RoundLog,
 } from "../game/sim";
 import { ATK_ABOUT, ATK_TACTICS, DEF_ABOUT, DEF_TACTICS, MAP, MAPS, type Pro, type Team } from "../game/world";
 import { credits, h, k, mixBar, pct } from "../ui";
@@ -212,8 +214,8 @@ async function run(root: HTMLElement, ctx: Ctx, league: League) {
       chances.push(b.chance);
       drawBoard(b);
       const orders = await buyPhase(stage, g, b, () => drawBoard(b));
-      const pd = startRound(g, engine, b, orders.kits, orders);
-      const log = await playRound(stage, g, engine, pd);
+      const op = openRound(g, engine, b, orders.kits, orders);
+      const log = await playRound(stage, g, engine, op);
       drawBoard(null);
       if (!g.over) await afterRound(stage, g, log);
     }
@@ -276,7 +278,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
       const tactics = h("div", { class: "tactics" },
         h("div", { class: "row-label" }, atk ? "Attack plan" : "Defense setup"),
         h("div", { class: "tac-grid" }, ...(atk ? ATK_TACTICS : DEF_TACTICS).map((name, t) => h("button", {
-          type: "button", class: `tac${tactic === t ? " on" : ""}${revealed && counterOf(atk, b.themTactic) === t ? " best" : ""}`,
+          type: "button", class: `tac${tactic === t ? " on" : ""}${revealed && counterOf(g.map, atk, b.themTactic) === t ? " best" : ""}`,
           "aria-pressed": String(tactic === t), onclick: () => { tactic = t; draw(); },
         }, h("b", {}, name), h("span", {}, (atk ? ATK_ABOUT : DEF_ABOUT)[t])))),
         revealed ? h("div", { class: "scouted" }, "Scouted: they're running ", h("b", {}, tacticName(!atk, b.themTactic)), ". Best answer is highlighted.") : null);
@@ -385,57 +387,80 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
 /** Time to walk one corridor. Keep it a little above the .tok transition in style.css, or tokens cut corners. */
 const STEP = 380;
 
-async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pending): Promise<RoundLog> {
+async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Opening): Promise<RoundLog> {
   let fast = reduceMotion();
   const wait = (ms: number) => new Promise((r) => setTimeout(r, fast ? 0 : ms));
-  const arena = new Arena(g, pd);
-  const atk = pd.usAttack;
+  const arena = new Arena(g, op);
+  const atk = op.usAttack;
+  const odds = h("b", { class: "num" }, pct(op.gearOdds));
+  const oddsLabel = h("span", { class: "small muted" }, "Odds on gear");
   const head = h("div", { class: "round-head" },
-    h("div", {}, h("span", { class: "muted small" }, "You"), h("b", {}, pd.phase === "pistol" ? "Pistols" : buyLabel(pd)),
-      h("span", { class: "small" }, tacticName(atk, pd.usTactic))),
-    h("div", { class: "vs" }, h("span", { class: "small muted" }, "Odds"), h("b", { class: "num" }, pct(pd.pWin))),
-    h("div", {}, h("span", { class: "muted small" }, g.team.name), h("b", {}, pd.phase === "pistol" ? "Pistols" : teamBuyName(pd.themCall)),
+    h("div", {}, h("span", { class: "muted small" }, "You"), h("b", {}, op.phase === "pistol" ? "Pistols" : buyLabel(op)),
+      h("span", { class: "small" }, tacticName(atk, op.usTactic))),
+    h("div", { class: "vs" }, oddsLabel, odds),
+    h("div", {}, h("span", { class: "muted small" }, g.team.name), h("b", {}, op.phase === "pistol" ? "Pistols" : teamBuyName(op.themCall)),
       h("span", { class: "small reveal-t" }, "plan: ?")));
-  const skip = h("button", { type: "button", class: "btn ghost sm" }, "Skip to the end");
+  const skip = h("button", { type: "button", class: "btn ghost sm" }, "Skip ahead");
   skip.addEventListener("click", () => { fast = true; });
   const notes = h("div", { class: "round-notes" });
-  const box = h("div", { class: "block round" }, head, arena.el, Arena.loadouts(g, pd), notes, h("div", { class: "cta" }, skip));
+  const box = h("div", { class: "block round" }, head, arena.el, Arena.loadouts(g, op), notes, h("div", { class: "cta" }, skip));
   stage.replaceChildren(box);
-  box.scrollIntoView?.({ block: "nearest" });
+  box.scrollIntoView?.({ block: "start" });
   const note = (text: string | Node, cls = "") => notes.append(h("div", { class: `rn ${cls}` }, text));
 
-  for (const i of pd.hotheads) note(`${g.us[i].name} ignored the call and bought an SMG.`, "warn");
-  for (const i of pd.ultsUs) note(`${g.us[i].name}: ${ROLE_ULT[g.us[i].role].name}!`, "gold");
-  for (const i of pd.ultsThem) note(`${g.them[i].name} (${g.team.tag}) pops ${ROLE_ULT[g.them[i].role].name}.`, "bad");
+  for (const i of op.hotheads) note(`${g.us[i].name} ignored the call and bought an SMG.`, "warn");
+  for (const i of op.ultsUs) note(`${g.us[i].name}: ${ROLE_ULT[g.us[i].role].name}!`, "gold");
+  for (const i of op.ultsThem) note(`${g.them[i].name} (${g.team.tag}) pops ${ROLE_ULT[g.them[i].role].name}.`, "bad");
+
+  // Fog of war until the calls are in: you see what your living players can spot.
+  const up = new Set([0, 1, 2, 3, 4]);
+  const look = (s: { us: string[]; them: string[] }) => arena.show(op.recon ? "all" : spotted(arena.nav, s.us.filter((_, i) => up.has(i)), s.them));
+  arena.show(op.recon ? "all" : []);
   await wait(250);
   // Defenders walk out to their setup while the attackers wait behind the barrier.
-  for (const s of walkIn(arena.nav, pd.start, atk).slice(1)) { arena.step(s); await wait(STEP); }
+  for (const s of walkIn(arena.nav, op.start, atk).slice(1)) { arena.step(s); if (!op.recon) arena.show([]); await wait(STEP); }
+  look(op.start);
   await wait(450);
-  (head.querySelector(".reveal-t") as HTMLElement).textContent = tacticName(!atk, pd.themTactic);
-  arena.say(pd.swing > 0.15 ? `Read them! They ran ${tacticName(!atk, pd.themTactic)}` : pd.countered ? `They read you: ${tacticName(!atk, pd.themTactic)}` : `They ran ${tacticName(!atk, pd.themTactic)}`);
-  if (pd.swing > 0.15) note(`Your ${tacticName(atk, pd.usTactic).toLowerCase()} beat their ${tacticName(!atk, pd.themTactic).toLowerCase()}.`, "good");
-  else if (pd.countered) note(`Their ${tacticName(!atk, pd.themTactic).toLowerCase()} was ready for your ${tacticName(atk, pd.usTactic).toLowerCase()}${pd.swing === 0 ? ", but your smokes covered it" : ""}.`, "bad");
 
   // Beat by beat: everyone walks one corridor, then any fight in reach happens.
-  const play = async (beats: Beat[]) => {
+  const play = async (beats: Beat[], fog = false) => {
     for (const bt of beats) {
       arena.step(bt);
+      if (fog) look(bt);
       const fights = bt.ev.filter((e) => e.t !== "end");
       await wait(fights.length ? STEP + 80 : STEP);
       for (const e of fights) {
-        if (e.t === "kill") arena.kill(e.us, e.killer, e.victim, e.weapon);
-        else if (e.t === "plant") arena.plant(e.us, e.by);
+        if (e.t === "kill") { arena.kill(e.us, e.killer, e.victim, e.weapon); if (!e.us) up.delete(e.victim); }
+        else if (e.t === "plant") arena.plant(e.us, e.by, e.site);
         else if (e.t === "revive") arena.revive(e.us, e.who, e.by);
       }
       if (fights.length) await wait(e2ms(fights));
     }
   };
   const e2ms = (evs: Ev[]) => (evs.some((e) => e.t === "plant") ? 800 : 520);
+  await play(op.opening, true);
+  look({ us: op.choreo.us, them: op.choreo.them });
+  if (op.duel) {
+    const d = op.duel;
+    note(d.usWins ? `First blood: ${g.us[d.us].name} drops ${g.them[d.them].name} on the way out.` : `First blood to them: ${g.them[d.them].name} drops ${g.us[d.us].name}.`, d.usWins ? "good" : "bad");
+  }
+
+  // The mid-round call.
+  const mid = await midCall(box, g, op, arena.nav);
+  fast = reduceMotion();
+  const pd = resolveCall(g, engine, op, mid);
+  arena.show("all");
+  (head.querySelector(".reveal-t") as HTMLElement).textContent = tacticName(!atk, pd.themTactic);
+  oddsLabel.textContent = "Odds now";
+  odds.textContent = pct(pd.pWin);
+  odds.classList.add(pd.pWin >= pd.gearOdds ? "up" : "down");
+  arena.say(atk ? `Go ${pd.site}!` : pd.usMid === "hold" ? "Hold your spots" : `Rotate ${pd.usMid}`);
+  note(callStory(pd), pd.swing > 0.1 ? "good" : pd.countered || pd.swing < -0.1 ? "bad" : "muted");
   await play(pd.beats);
 
   let decision: "retake" | "save" | null = null;
   if (pd.call) {
-    fast = false;
+    fast = reduceMotion();
     decision = await lateCall(box, g, pd);
     note(decision === "retake" ? "You call the retake. Everyone goes in…" : "You call the save. Guns stay home.", "gold");
   } else if (pd.aiCall) {
@@ -455,7 +480,67 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pendin
   return log;
 }
 
-function buyLabel(pd: Pending) {
+const CALL_DID: Record<Habit, string> = {
+  stay: "stuck with the first site", switch: "switched site", toward: "rotated to the noise", hold: "held", away: "left the noise",
+};
+const onSite = (n: number) => (n === 0 ? "nobody was there" : n === 1 ? "one defender was there" : `${n} defenders were there`);
+
+/** One line on what the two calls did to the round. */
+function callStory(pd: Pending): string {
+  const lean = (pd.usAttack ? pd.themMid : pd.usMid) as Lean;
+  const who = pd.usAttack ? "You" : "They";
+  const def = pd.usAttack ? "they" : "you";
+  const aim = aimedAt(pd.usAttack ? pd.usTactic : pd.themTactic, pd.aim);
+  const faked = aim && aim !== pd.site ? `${who} showed ${aim} and went ${pd.site}` : `${who} went ${pd.site}`;
+  const answer = lean === "hold" ? `${def} held` : lean === pd.site ? `${def} had already called it` : `${def} had rotated to ${lean}`;
+  const smoke = pd.swing === 0 ? " Smokes evened it out." : "";
+  return `${faked}; ${answer}. ${onSite(pd.home)[0].toUpperCase()}${onSite(pd.home).slice(1)} when the hit landed${pd.late ? `, ${pd.late} still running` : ""}${pd.pincer ? ", and it came from two sides" : ""}.${smoke}`;
+}
+
+/** "2 on A, 1 mid" for the enemies you can see. */
+function seenText(nav: Nav, zones: string[]): string {
+  const n: Record<string, number> = {};
+  for (const z of zones) {
+    const a = hops(nav, z, nav.site.A), b = hops(nav, z, nav.site.B);
+    const k = nav.siteZone.A.includes(z) ? "on A" : nav.siteZone.B.includes(z) ? "on B" : b - a > 1 ? "on the A side" : a - b > 1 ? "on the B side" : "mid";
+    n[k] = (n[k] ?? 0) + 1;
+  }
+  return Object.entries(n).sort().map(([k, v]) => `${v} ${k}`).join(", ");
+}
+
+function midCall(box: HTMLElement, g: Game, op: Opening, nav: Nav): Promise<MidCall> {
+  const atk = op.usAttack;
+  const aim = aimedAt(op.usTactic, op.aim);
+  const mine = op.choreo.us.filter((_, i) => op.choreo.usAlive[i]);
+  const seen = op.recon ? [0, 1, 2, 3, 4].filter((i) => op.choreo.themAlive[i]) : op.seen;
+  const left = op.choreo.themAlive.filter(Boolean).length - seen.length;
+  const far = (s: Site) => mine.map((z) => hops(nav, z, nav.site[s])).sort((a, b) => a - b);
+  const walk = (n: number) => (n === 0 ? "already there" : n === 1 ? "1 corridor" : `${n} corridors`);
+  const past = theirCalls(g, !atk);
+  return new Promise((resolve) => {
+    const pick = (c: MidCall) => { panel.remove(); resolve(c); };
+    const opt = (c: MidCall, title: string, sub: string) => h("button", { type: "button", class: "tac", onclick: () => pick(c) }, h("b", {}, title), h("span", {}, sub));
+    const opts = atk
+      ? (["A", "B"] as Site[]).map((s) => opt(s, `Hit ${s}`, `${aim === s ? "Keep going" : aim === other(s) ? "Switch" : "Group up and go"} · ${walk(far(s)[Math.min(2, mine.length - 1)])}`))
+      : LEANS.map((l) => (l === "hold" ? opt(l, "Hold", "Keep your spots and react when they hit")
+        : opt(l, `Rotate ${l}`, `${mine.filter((z) => nav.siteZone[l].includes(z)).length} there now · last man ${walk(far(l)[mine.length - 1])} away`)));
+    const panel = h("div", { class: "late mid", tabindex: "-1", role: "group", "aria-label": "Mid-round call" },
+      h("div", { class: "kicker" }, "Your call"),
+      h("div", { class: "late-title" }, atk ? (aim ? `You're outside ${aim}. Where do you hit?` : "Where do you hit?") : "They're moving. Hold or rotate?"),
+      h("p", { class: "small" }, seen.length ? h("b", {}, `You see ${seenText(nav, seen.map((i) => op.choreo.them[i]))}.`) : h("b", {}, "You don't see anyone."),
+        left ? ` ${left} not spotted.` : " That's all of them."),
+      h("div", { class: "tac-grid mid-opts" }, ...opts),
+      h("p", { class: "small muted" }, atk
+        ? "Every corridor you walk gives them time. Go where they aren't."
+        : "Rotate right and you're waiting for them. Rotate wrong and you're running back."),
+      past.length ? h("p", { class: "small" }, h("b", {}, `${g.team.tag} so far: `), past.map(([x, n]) => `${CALL_DID[x]} ${n}×`).join(" · ")) : null);
+    // Beside the map, so you can read it while you decide. Focus the panel, not a button: no option is the default.
+    box.querySelector(".arena-side")!.prepend(panel);
+    panel.focus({ preventScroll: true });
+  });
+}
+
+function buyLabel(pd: Opening) {
   return pd.grade ? teamBuyName(pd.grade.buy) : pd.phase === "ot" ? "Overtime buy" : "Buy";
 }
 
@@ -558,8 +643,8 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
       h("div", { class: "grid3", style: { marginTop: "16px" } },
         h("div", { class: "end-stat" }, h("span", { class: `grade sm ${grade === "A" ? "" : grade === "B" ? "mid" : "low"}` }, grade),
           h("div", {}, h("b", {}, "Buy grade"), h("div", { class: "small muted" }, `${matched} of ${graded.length} buys matched the solver; the rest cost ${(cost * 100).toFixed(1)}% map chance in total.`))),
-        h("div", { class: "end-stat" }, h("div", {}, h("b", {}, "Reads"),
-          h("div", { class: "small muted" }, `Your plan beat theirs in ${reads} rounds. They read you in ${readBy}.`))),
+        h("div", { class: "end-stat" }, h("div", {}, h("b", {}, "Mid-round calls"),
+          h("div", { class: "small muted" }, `You out-called them in ${reads} rounds. They out-called you in ${readBy}.`))),
         h("div", { class: "end-stat" }, h("div", {}, h("b", {}, "Late calls"),
           h("div", { class: "small muted" }, retakes.length || saves
             ? `${retakes.filter((r) => r.call === "retake-won").length} of ${retakes.length} retakes worked · ${saves} save${saves === 1 ? "" : "s"}`
@@ -582,7 +667,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
         h("tbody", {}, ...g.log.map((r) => h("tr", {},
           h("td", {}, String(r.round)), h("td", {}, r.usAttack ? "Atk" : "Def"),
           h("td", {}, `${r.usBuy} ${k(r.usL)}`), h("td", {}, `${r.themBuy} ${k(r.themL)}`),
-          h("td", { class: "small" }, `${tacticName(r.usAttack, r.usTactic)} vs ${tacticName(!r.usAttack, r.themTactic)}`),
+          h("td", { class: "small" }, `${tacticName(r.usAttack, r.usTactic)} (${r.usMid}) vs ${tacticName(!r.usAttack, r.themTactic)} (${r.themMid})`),
           h("td", { class: "r" }, pct(r.pWin)), h("td", {}, r.won ? "Won" : "Lost"),
           h("td", {}, r.call ?? ""), h("td", { class: "r" }, r.grade ? (r.grade.loss < 0.002 ? "—" : `−${(r.grade.loss * 100).toFixed(1)}%`) : "")))))),
     ),

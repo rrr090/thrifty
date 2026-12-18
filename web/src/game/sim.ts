@@ -7,9 +7,13 @@
 
 import { Engine, type Advice, type Situation } from "../engine";
 import { ROLE_ULT, type Passive, type Role } from "./roles";
-import { choreoInit, choreoRun, type Beat, type Choreo } from "./choreo";
+import { choreoCall, choreoInit, choreoOpening, choreoRun, type Beat, type Choreo, type Duel } from "./choreo";
+import {
+  aimedAt, callMix, callValues, habitOf, LEANS, midEdge, midModel, other, punish, SITES, spotted,
+  type Habit, type Lean, type MidModel, type Site,
+} from "./mid";
 import { navOf } from "./nav";
-import { MAP, MAPS, SCRIMS, SWING, type Pro, type Team } from "./world";
+import { MAP, MAPS, SCRIMS, type Pro, type Team } from "./world";
 
 export const WEAPONS = [
   { name: "Sidearm", value: 0 },
@@ -71,7 +75,7 @@ export interface Game {
   analyst: number;    // analyst calls left
   morale: [number, number];   // -3..3, us and them
   timeouts: [number, number]; // left this half
-  history: { atk: boolean; t: number }[]; // our plans, for the enemy to read
+  history: { atk: boolean; t: number; h?: Habit | null }[]; // our plans and mid-round calls, for the enemy to read
   log: RoundLog[];
   over: boolean;
 }
@@ -248,8 +252,10 @@ const sample = (mix: number[], u: number) => {
 };
 
 /** Best answer to a plan: the attack row that beats a defense, or the defense column that beats an attack. */
-export const counterOf = (theyAttack: boolean, ours: number) => {
-  const opts = [0, 1, 2, 3].map((i) => (theyAttack ? SWING[i][ours] : -SWING[ours][i]));
+export const mapModel = (id: string): MidModel => midModel(MAP[id] ?? MAPS[0]);
+export const counterOf = (map: string, theyAttack: boolean, ours: number) => {
+  const { plans } = mapModel(map);
+  const opts = [0, 1, 2, 3].map((i) => (theyAttack ? plans[i][ours] : -plans[ours][i]));
   return opts.indexOf(Math.max(...opts));
 };
 
@@ -261,7 +267,7 @@ function enemyTactic(g: Game): number {
     if (mine.length >= 2) {
       const counts = [0, 0, 0, 0];
       mine.forEach((m) => counts[m]++);
-      return counterOf(themAtk, counts.indexOf(Math.max(...counts)));
+      return counterOf(g.map, themAtk, counts.indexOf(Math.max(...counts)));
     }
   }
   return sample(themAtk ? t.atk : t.def, g.rng());
@@ -341,29 +347,42 @@ export type Ev =
   | { t: "end"; kind: "boom" | "defuse" | "elim" | "time" | "saved"; us: boolean };
 
 export interface Orders { tactic: number; ults: number[] }
+export type MidCall = Site | Lean;
 export interface Call { alive: number; vs: number; r: number; usAttack: boolean; planted: boolean; clutch: boolean }
 export interface AiCall { alive: number; vs: number; r: number; tried: boolean; won: boolean }
-export interface Pending {
+/** The round up to the mid-round call: buys and plans are locked, both teams have moved out. */
+export interface Opening {
   round: number; usAttack: boolean; phase: Phase;
   plan: Plan; hotheads: number[];
   themCall: number; themPlan: Plan;
-  usTactic: number; themTactic: number; site: "A" | "B"; swing: number; countered: boolean;
-  ultsUs: number[]; ultsThem: number[];
-  pWin: number; chanceBefore: number | null; grade: ReturnType<typeof grade>;
+  usTactic: number; themTactic: number; ultsUs: number[]; ultsThem: number[];
+  aim: Site;            // where the attackers' plan points (a slow default has no real aim: see aimedAt)
+  gearOdds: number;     // our chance from gear, aim and momentum, before anyone moves
+  duel: Duel | null;    // first blood on the way out
+  seen: number[];       // enemies our players can spot when the call comes
+  recon: boolean;       // Full recon: we see all of them
+  options: MidCall[];
+  start: { us: string[]; them: string[] }; opening: Beat[]; choreo: Choreo;
+  usPow: number[]; thPow: number[]; usW: number[]; thW: number[];
+  chanceBefore: number | null; grade: ReturnType<typeof grade>;
+}
+export interface Pending extends Opening {
+  usMid: MidCall; themMid: MidCall;
+  site: Site; home: number; late: number; pincer: boolean; // defenders there when the hit landed, and too late
+  swing: number; countered: boolean; pWin: number;
   won: boolean; usAlive: boolean[]; themAlive: boolean[]; planted: boolean;
   rhoUs: number; rhoThem: number;
   aiCall: AiCall | null;
   call: Call | null;
-  events: Ev[];   // up to the late call
-  preUs: boolean[]; preThem: boolean[]; // alive before the enemy's late call
-  beats: Beat[]; start: { us: string[]; them: string[] }; choreo: Choreo;
-  usPow: number[]; thPow: number[]; usW: number[]; thW: number[];
+  events: Ev[];   // up to the late call, the opening included
+  beats: Beat[];  // from the mid-round call to the late call
 }
 export interface Money { name: string; role: Role; before: number; spent: number; after: number; why: string; alive: boolean; kills: number; weapon: number; armor: number }
 export interface RoundLog {
   round: number; usAttack: boolean; phase: Phase;
   usBuy: string; usL: number; themBuy: string; themL: number;
-  usTactic: number; themTactic: number; site: "A" | "B"; swing: number; countered: boolean;
+  usTactic: number; themTactic: number; usMid: MidCall; themMid: MidCall; aim: Site | null; home: number; duel: Duel | null;
+  site: Site; swing: number; countered: boolean;
   ultsUs: number[]; ultsThem: number[];
   pWin: number; won: boolean; score: [number, number];
   chanceBefore: number | null; grade: ReturnType<typeof grade>;
@@ -390,14 +409,15 @@ export const AI_RETAKE = 0.22; // the enemy goes for it at this chance or better
 export const teamBuyName = (i: number) => ["Save", "Light buy", "Force buy", "Full buy"][i];
 
 /** Pick who is alive: better-equipped, better-aiming players are a bit more likely to make it. */
-function pickAlive(players: Player[], plan: Plan, n: number, rng: () => number): boolean[] {
+function pickAlive(players: Player[], plan: Plan, up: boolean[], n: number, rng: () => number): boolean[] {
   const w = players.map((p, i) => 0.6 + (kitValue(p, plan.kits[i]) / 5000) * playerMult(p, plan.kits[i]));
+  players.forEach((_, i) => { if (!up[i]) w[i] = 0; });
   const alive = new Array(players.length).fill(false);
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < Math.min(n, count(up)); k++) {
     const tot = w.reduce((s, x, i) => s + (alive[i] ? 0 : x), 0);
     let u = rng() * tot, i = 0;
-    for (; i < players.length - 1; i++) { if (alive[i]) continue; u -= w[i]; if (u <= 0) break; }
-    while (alive[i]) i = (i + 1) % players.length;
+    for (; i < players.length - 1; i++) { if (alive[i] || !up[i]) continue; u -= w[i]; if (u <= 0) break; }
+    while (alive[i] || !up[i]) i = (i + 1) % players.length;
     alive[i] = true;
   }
   return alive;
@@ -408,8 +428,49 @@ function trim(alive: boolean[], keep: number): boolean[] {
   return alive.map((a) => a && c++ < keep);
 }
 
-/** Lock in the buy and the plan, and play the round up to the late call (if there is one). */
-export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], orders?: Partial<Orders>): Pending {
+/** How often the teams fight when they meet on the way out, and what first blood is worth (log-odds between winning and losing it). */
+const DUEL = { chance: 0.6, worth: 0.9 };
+
+/** The enemy captain's mid-round call: the solved mix from what they can see, unless they've read your habits. */
+function enemyCall(g: Game, mm: MidModel, op: { usAttack: boolean; usTactic: number; themTactic: number; aim: Site }, recon: boolean): MidCall {
+  const attack = !op.usAttack;
+  const [atkT, defT] = attack ? [op.themTactic, op.usTactic] : [op.usTactic, op.themTactic];
+  const opts: MidCall[] = attack ? SITES : LEANS;
+  if (recon) {
+    const v = callValues(mm, attack, atkT, op.aim, defT);
+    return opts[v.indexOf(Math.max(...v))];
+  }
+  const aim = aimedAt(atkT, op.aim);
+  if (aim && g.rng() < g.team.adapt) {
+    const hs = g.history.filter((x) => x.atk === op.usAttack && x.h).slice(-4).map((x) => x.h!);
+    const top = hs.find((h) => hs.filter((x) => x === h).length >= 3);
+    if (top) return punish(top, aim);
+  }
+  const habit = g.team.calls;
+  if (aim && habit && g.rng() < habit.often) {
+    const h = attack ? habit.atk : habit.def;
+    return h === "hold" ? "hold" : h === "switch" || h === "away" ? other(aim) : aim;
+  }
+  return opts[sample(callMix(mm, attack, atkT, op.aim, defT), g.rng())];
+}
+
+/** What the enemy has called so far on that side, as [habit, times], most common first. */
+export function theirCalls(g: Game, theyAttack: boolean): [Habit, number][] {
+  const n = new Map<Habit, number>();
+  for (const r of g.log) if (r.usAttack !== theyAttack) {
+    const h = habitOf(theyAttack, r.aim, r.themMid);
+    if (h && (r.aim || h !== "hold")) n.set(h, (n.get(h) ?? 0) + 1);
+  }
+  return [...n].sort((a, b) => b[1] - a[1]);
+}
+
+/** The solved mid-round call for us, as a mix over `op.options`. */
+export function ourCallMix(g: Game, op: Opening): number[] {
+  return callMix(mapModel(g.map), op.usAttack, op.usAttack ? op.usTactic : op.themTactic, op.aim, op.usAttack ? op.themTactic : op.usTactic);
+}
+
+/** Lock in the buy and the plan, and play the round up to the mid-round call. */
+export function openRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], orders?: Partial<Orders>): Opening {
   const rng = g.rng;
   const usAttack = usAttacking(g);
   const ph = phase(g);
@@ -441,22 +502,9 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
   // Plans: theirs was picked in the briefing, unless their scout ult lets them counter ours.
   const usTactic = clamp(Math.round(orders?.tactic ?? 2), 0, 3);
   let themTactic = b.themTactic;
-  if (has(g.them, ultsThem, "reveal") && !has(g.us, ultsUs, "reveal")) themTactic = counterOf(!usAttack, usTactic);
+  if (has(g.them, ultsThem, "reveal") && !has(g.us, ultsUs, "reveal")) themTactic = counterOf(g.map, !usAttack, usTactic);
   g.history.push({ atk: usAttack, t: usTactic });
   const [atkT, defT] = usAttack ? [usTactic, themTactic] : [themTactic, usTactic];
-  let swingAtk = SWING[atkT][defT];
-  const atkPs = usAttack ? g.us : g.them;
-  if (atkT === 3 && atkPs.some((p) => p.passive === "slow")) swingAtk += 0.15;
-  let swing = usAttack ? swingAtk : -swingAtk; // our side's edge
-  const countered = swing < -0.2;
-  if (swing < 0) {
-    if (has(g.us, ultsUs, "smoke")) swing = 0;
-    else if (g.us.some((p) => p.passive === "smoke")) swing *= 0.5;
-  } else if (swing > 0) {
-    if (has(g.them, ultsThem, "smoke")) swing = 0;
-    else if (g.them.some((p) => p.passive === "smoke")) swing *= 0.5;
-  }
-
   const effOf = (ps: Player[], pl: Plan, ults: number[], attack: boolean) => {
     let e = 0;
     ps.forEach((p, i) => { e += kitValue(p, pl.kits[i]) * playerMult(p, pl.kits[i], { attack, ph, ult: ults.includes(i) }); });
@@ -475,30 +523,80 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
   } else {
     pBase = usAttack ? engine.pAttack(usEff, themEff, -dE) : 1 - engine.pAttack(themEff, usEff, dE);
   }
-  const pWin = clamp(sigmoid(logit(clamp(pBase, 0.005, 0.995)) + swing + 0.04 * (g.morale[0] - g.morale[1])), 0.01, 0.99);
+  const gearOdds = sigmoid(logit(clamp(pBase, 0.005, 0.995)) + 0.04 * (g.morale[0] - g.morale[1]));
+
+  const pow = (ps: Player[], pl: Plan, ults: number[], attack: boolean) =>
+    ps.map((p, i) => kitValue(p, pl.kits[i]) * playerMult(p, pl.kits[i], { attack, ph, ult: ults.includes(i) }) + 400);
+  const usPow = pow(g.us, plan, ultsUs, usAttack), thPow = pow(g.them, themPlan, ultsThem, !usAttack);
+  const usW = g.us.map((p, i) => heldWeapon(p, plan.kits[i])), thW = g.them.map((p, i) => heldWeapon(p, themPlan.kits[i]));
+  // Both teams move out along the map's corridors.
+  const nav = navOf(MAP[g.map] ?? MAPS[0]);
+  const aim: Site = atkT === 0 ? "A" : atkT === 1 ? "B" : rng() < 0.5 ? "A" : "B";
+  const choreo = choreoInit(nav, usAttack, defT, aim);
+  const start = { us: choreo.us.slice(), them: choreo.them.slice() };
+  const { beats: opening, duel } = choreoOpening(choreo, nav, atkT, rng, DUEL.chance, usPow, thPow, usW, thW);
+  return {
+    round: g.round, usAttack, phase: ph, plan, hotheads, themCall, themPlan, usTactic, themTactic, ultsUs, ultsThem,
+    aim, gearOdds, duel, recon: has(g.us, ultsUs, "reveal"),
+    seen: spotted(nav, choreo.us.filter((_, i) => choreo.usAlive[i]), choreo.them).filter((i) => choreo.themAlive[i]),
+    options: usAttack ? SITES : LEANS,
+    start, opening, choreo, usPow, thPow, usW, thW,
+    chanceBefore: b.chance, grade: ph === "normal" ? grade(b, g.usFirstAttack, plan.L) : null,
+  };
+}
+
+/** Both captains make their call, and the round plays out up to the late call (if there is one). */
+export function resolveCall(g: Game, engine: Engine, op: Opening, usMid: MidCall): Pending {
+  const rng = g.rng;
+  const { usAttack, plan, themPlan, ultsUs, ultsThem, choreo, duel } = op;
+  const mm = mapModel(g.map);
+  const nav = mm.nav;
+  const has = (ps: Player[], ults: number[], kind: string) => ults.some((i) => ROLE_ULT[ps[i].role].kind === kind);
+  const themMid = enemyCall(g, mm, op, has(g.them, ultsThem, "reveal"));
+  const atkT = usAttack ? op.usTactic : op.themTactic;
+  g.history[g.history.length - 1].h = habitOf(usAttack, aimedAt(atkT, op.aim), usMid);
+
+  // Who gets there in time.
+  const site = (usAttack ? usMid : themMid) as Site, lean = (usAttack ? themMid : usMid) as Lean;
+  const up = (zs: string[], alive: boolean[]) => zs.filter((_, i) => alive[i]);
+  const ours = up(choreo.us, choreo.usAlive), theirs = up(choreo.them, choreo.themAlive);
+  const hit = midEdge(mm, usAttack ? ours : theirs, usAttack ? theirs : ours, site, lean, atkT === 3);
+  let swingAtk = hit.edge;
+  if (atkT === 3 && (usAttack ? g.us : g.them).some((p) => p.passive === "slow")) swingAtk += 0.15;
+  let swing = usAttack ? swingAtk : -swingAtk; // our side's edge
+  const countered = swing < -0.2;
+  if (swing < 0) {
+    if (has(g.us, ultsUs, "smoke")) swing = 0;
+    else if (g.us.some((p) => p.passive === "smoke")) swing *= 0.5;
+  } else if (swing > 0) {
+    if (has(g.them, ultsThem, "smoke")) swing = 0;
+    else if (g.them.some((p) => p.passive === "smoke")) swing *= 0.5;
+  }
+  // First blood, centred so that taking duels is fair on average.
+  const blood = duel ? DUEL.worth * ((duel.usWins ? 1 : 0) - duel.pUs) : 0;
+  const pWin = clamp(sigmoid(logit(op.gearOdds) + swing + blood), 0.01, 0.99);
   let won = rng() < pWin;
 
   // How it went: a real pro round with the same kind of buys on both sides.
   const m = engine.m;
   const wAtt = won === usAttack ? 1 : 0;
   const [Lw, Ll] = won ? [plan.L, themPlan.L] : [themPlan.L, plan.L];
-  const pool = ph === "pistol" ? m.pistol_scen[wAtt] : m.scen[wAtt][engine.tier(Lw)][engine.tier(Ll)];
+  const pool = op.phase === "pistol" ? m.pistol_scen[wAtt] : m.scen[wAtt][engine.tier(Lw)][engine.tier(Ll)];
   const sc = pool[Math.floor(rng() * pool.length)];
   const winAlive = clamp(5 - sround(sc[1], rng), 1, 5);
   const loseAlive = clamp(sround(sc[3], rng), 0, 4);
   let planted = rng() < sc[2];
-  let usAlive = pickAlive(g.us, plan, won ? winAlive : loseAlive, rng);
-  let themAlive = pickAlive(g.them, themPlan, won ? loseAlive : winAlive, rng);
+  let usAlive = pickAlive(g.us, plan, choreo.usAlive, won ? winAlive : loseAlive, rng);
+  let themAlive = pickAlive(g.them, themPlan, choreo.themAlive, won ? loseAlive : winAlive, rng);
   // Attackers only win with defenders still standing if the spike went down.
   if (won === usAttack && count(usAttack ? themAlive : usAlive) > 0) planted = true;
-  const site: "A" | "B" = atkT === 0 ? "A" : atkT === 1 ? "B" : rng() < 0.5 ? "A" : "B";
 
   // A revive ult keeps one more player up on the losing side.
   const revives: Ev[] = [];
   const revive = (alive: boolean[], ps: Player[], ults: number[], us: boolean) => {
     const by = ults.find((i) => ROLE_ULT[ps[i].role].kind === "revive");
     if (by === undefined) return alive;
-    const dead = [...alive.keys()].filter((i) => !alive[i]);
+    const dead = [...alive.keys()].filter((i) => !alive[i] && (us ? choreo.usAlive : choreo.themAlive)[i]);
     if (!dead.length) return alive;
     const who = dead[Math.floor(rng() * dead.length)];
     revives.push({ t: "revive", us, who, by });
@@ -507,27 +605,15 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
   if (won) themAlive = revive(themAlive, g.them, ultsThem, false);
   else usAlive = revive(usAlive, g.us, ultsUs, true);
 
-  const pow = (ps: Player[], pl: Plan, ults: number[], attack: boolean) =>
-    ps.map((p, i) => kitValue(p, pl.kits[i]) * playerMult(p, pl.kits[i], { attack, ph, ult: ults.includes(i) }) + 400);
-  const usPow = pow(g.us, plan, ultsUs, usAttack), thPow = pow(g.them, themPlan, ultsThem, !usAttack);
-  const usW = g.us.map((p, i) => heldWeapon(p, plan.kits[i])), thW = g.them.map((p, i) => heldWeapon(p, themPlan.kits[i]));
-  // How it plays out on the map: routes, rotations, fights only between players in contact.
-  const nav = navOf(MAP[g.map] ?? MAPS[0]);
-  const choreo = choreoInit(nav, usAttack, atkT, defT, site);
-  const start = { us: choreo.us.slice(), them: choreo.them.slice() };
-  const beats = choreoRun(choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow, thPow, usW, thW, plant: planted, converge: false });
+  choreoCall(choreo, nav, site, lean);
+  const beats = choreoRun(choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow: op.usPow, thPow: op.thPow, usW: op.usW, thW: op.thW, plant: planted, converge: false });
   if (revives.length) beats.push({ us: choreo.us.slice(), them: choreo.them.slice(), ev: revives });
-  const events = beats.flatMap((x) => x.ev);
-
 
   const pd: Pending = {
-    round: g.round, usAttack, phase: ph, plan, hotheads, themCall, themPlan,
-    usTactic, themTactic, site, swing, countered, ultsUs, ultsThem,
-    pWin, chanceBefore: b.chance, grade: ph === "normal" ? grade(b, g.usFirstAttack, plan.L) : null,
+    ...op, usMid, themMid, site, home: hit.home, late: hit.late, pincer: hit.pincer, swing, countered, pWin,
     won, usAlive, themAlive, planted,
     rhoUs: won ? sc[4] : sc[5], rhoThem: won ? sc[5] : sc[4],
-    aiCall: null, call: null, events, preUs: usAlive, preThem: themAlive,
-    beats, start, choreo, usPow, thPow, usW, thW,
+    aiCall: null, call: null, events: [...op.opening, ...beats].flatMap((x) => x.ev), beats,
   };
   const nu = count(usAlive), nt = count(themAlive);
   if (won && nt > 0) {
@@ -545,6 +631,12 @@ export function startRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], 
     pd.call = { alive: nu, vs: nt, r, usAttack, planted, clutch };
   }
   return pd;
+}
+
+/** The whole round up to the late call in one go, with the mid-round call from the solved mix unless given. */
+export function startRound(g: Game, engine: Engine, b: Briefing, kits: Kit[], orders?: Partial<Orders> & { call?: MidCall }): Pending {
+  const op = openRound(g, engine, b, kits, orders);
+  return resolveCall(g, engine, op, orders?.call ?? op.options[sample(ourCallMix(g, op), g.rng())]);
 }
 
 /** Money and kept gear for one side after the round. */
@@ -632,7 +724,8 @@ export function finishRound(g: Game, _engine: Engine, pd: Pending, decision: "re
     round: pd.round, usAttack: pd.usAttack, phase: pd.phase,
     usBuy: pd.phase === "pistol" ? "Pistols" : pd.grade ? teamBuyName(pd.grade.buy) : "Full buy",
     usL: pd.plan.L, themBuy: pd.phase === "pistol" ? "Pistols" : teamBuyName(pd.themCall), themL: pd.themPlan.L,
-    usTactic: pd.usTactic, themTactic: pd.themTactic, site: pd.site, swing: pd.swing, countered: pd.countered,
+    usTactic: pd.usTactic, themTactic: pd.themTactic, usMid: pd.usMid, themMid: pd.themMid,
+    aim: aimedAt(pd.usAttack ? pd.usTactic : pd.themTactic, pd.aim), home: pd.home, duel: pd.duel, site: pd.site, swing: pd.swing, countered: pd.countered,
     ultsUs: pd.ultsUs, ultsThem: pd.ultsThem,
     pWin: pd.pWin, won, score: [g.score[0], g.score[1]],
     chanceBefore: pd.chanceBefore, grade: pd.grade, call, aiCall: pd.aiCall,

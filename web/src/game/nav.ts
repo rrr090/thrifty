@@ -12,6 +12,7 @@ export interface Nav {
   mid: { A: string; B: string };             // where the mid half of a split goes
   setups: string[][];                        // defender spots for each defense setup (5 each)
   slow: string[];                            // attacker spread for a slow default (5)
+  patience: number;                          // what taking it slow is worth here, in defenders (tuned so no plan is always best)
 }
 
 function build(nodes: Record<string, Pt>, edges: [string, string][], rest: Omit<Nav, "nodes" | "adj">): Nav {
@@ -33,7 +34,7 @@ const NAVS: Record<string, Nav> = {
     atk: "AT", def: "DS", site: { A: "AS", B: "BS" }, siteZone: { A: ["AS", "AB"], B: ["BS", "BB"] },
     via: { A: "LA", B: "BM" }, mid: { A: "CT", B: "CT" },
     setups: [["AS", "AB", "AL", "MT", "BS"], ["BS", "BB", "CN", "MT", "AS"], ["AS", "AB", "CT", "BS", "BB"], ["AS", "CT", "ML", "CT", "BS"]],
-    slow: ["LL", "ML", "LM", "ML", "LB"],
+    slow: ["LL", "ML", "LM", "ML", "LB"], patience: 0.65,
   }),
   // Mid reaches A over the catwalk, but B only by the rail, back onto the B lane.
   foundry: build({
@@ -48,7 +49,7 @@ const NAVS: Record<string, Nav> = {
     atk: "AT", def: "DS", site: { A: "AS", B: "BS" }, siteZone: { A: ["AS", "AB"], B: ["BS", "BB"] },
     via: { A: "A1", B: "B1" }, mid: { A: "MT", B: "RL" },
     setups: [["AS", "AB", "CW", "MT", "BS"], ["BS", "BB", "XB", "MT", "AS"], ["AS", "AB", "MT", "BS", "BB"], ["AS", "MS", "MS", "MT", "BS"]],
-    slow: ["LL", "MS", "LM", "LE", "LB"],
+    slow: ["LL", "MS", "LM", "LE", "LB"], patience: 1,
   }),
   // A can be hit from the beach, the pier and the boardwalk; B from one corridor and the culvert.
   lagoon: build({
@@ -63,7 +64,7 @@ const NAVS: Record<string, Nav> = {
     atk: "AT", def: "DS", site: { A: "AS", B: "BS" }, siteZone: { A: ["AS", "AD"], B: ["BS"] },
     via: { A: "BE", B: "B1" }, mid: { A: "PI", B: "CV" },
     setups: [["AS", "AD", "AS", "MT", "BS"], ["BS", "B2", "CV", "MT", "AD"], ["AS", "AD", "MT", "BS", "B2"], ["AD", "MB", "MT", "MB", "BS"]],
-    slow: ["BE", "PI", "LM", "MB", "LB"],
+    slow: ["BE", "PI", "LM", "MB", "LB"], patience: 0.65,
   }),
   // Sites open off defender spawn. Mid only gets in up the stairs.
   citadel: build({
@@ -78,7 +79,7 @@ const NAVS: Record<string, Nav> = {
     atk: "AT", def: "DS", site: { A: "AS", B: "BS" }, siteZone: { A: ["AS", "AB"], B: ["BS", "BB"] },
     via: { A: "A1", B: "B1" }, mid: { A: "WS", B: "ES" },
     setups: [["AS", "AB", "SA", "DS", "BS"], ["BS", "BB", "SB", "DS", "AS"], ["AS", "AB", "DS", "BS", "BB"], ["AS", "WS", "CT", "ES", "BS"]],
-    slow: ["A2", "GA", "LM", "GA", "B2"],
+    slow: ["A2", "GA", "LM", "GA", "B2"], patience: 1.3,
   }),
 };
 
@@ -102,8 +103,19 @@ export function clear(m: GameMap, p: Pt, q: Pt): boolean {
   return true;
 }
 
+const routes = new WeakMap<Nav, Map<string, string[]>>();
+function route(nav: Nav, from: string, to: string): string[] {
+  let known = routes.get(nav);
+  if (!known) routes.set(nav, (known = new Map()));
+  const k = `${from}>${to}`;
+  let r = known.get(k);
+  if (!r) known.set(k, (r = search(nav, from, to)));
+  return r;
+}
 /** Shortest path (list of zones after `from`, ending at `to`). */
-export function path(nav: Nav, from: string, to: string): string[] {
+export const path = (nav: Nav, from: string, to: string): string[] => route(nav, from, to).slice();
+
+function search(nav: Nav, from: string, to: string): string[] {
   if (from === to) return [];
   const prev: Record<string, string> = { [from]: from };
   const q = [from];
@@ -119,4 +131,4 @@ export function path(nav: Nav, from: string, to: string): string[] {
 }
 
 export const near = (nav: Nav, a: string, b: string) => a === b || nav.adj[a].includes(b);
-export const hops = (nav: Nav, a: string, b: string) => path(nav, a, b).length;
+export const hops = (nav: Nav, a: string, b: string) => route(nav, a, b).length;

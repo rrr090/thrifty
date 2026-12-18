@@ -7,7 +7,7 @@ export type UltKind = "power" | "reveal" | "smoke" | "lockdown" | "revive" | "pa
 
 export const ULT_TEXT: Record<UltKind, string> = {
   power: "Fights 30% harder this round.",
-  reveal: "Shows the enemy's plan before you lock in.",
+  reveal: "Shows the enemy's plan before you lock in, and all of their players until your mid-round call.",
   smoke: "If they read your plan, it doesn't hurt this round.",
   lockdown: "The whole team fights 10% harder on defense (5% on attack).",
   revive: "If the round goes wrong, one teammate gets back up. Retakes get +15%.",

@@ -1,4 +1,4 @@
-// Maps, enemy teams and the tactics table.
+// Maps, plans and enemy teams.
 
 export type Pt = [number, number];
 export interface GameMap {
@@ -87,25 +87,17 @@ export const MAP: Record<string, GameMap> = Object.fromEntries(MAPS.map((m) => [
 export const ATK_TACTICS = ["Hit A", "Hit B", "Split", "Slow default"];
 export const DEF_TACTICS = ["Stack A", "Stack B", "Spread out", "Push mid"];
 export const ATK_ABOUT = [
-  "All five go A fast.",
-  "All five go B fast.",
-  "Three through a lane, two through mid, meet on site.",
-  "Take your time, find the weak spot, hit late.",
+  "All five move up towards A.",
+  "All five move up towards B.",
+  "Two up a lane, three through the middle. Coming from two sides is hard to hold.",
+  "Spread out, see more, then pick a site. They can't tell where you're going.",
 ];
 export const DEF_ABOUT = [
   "Three on A, one mid, one B.",
   "Three on B, one mid, one A.",
-  "Two A, one mid, two B. Safe against anything, best against nothing.",
-  "Three push into mid early to catch a slow team.",
+  "Two A, one mid, two B. Never far from the hit, never waiting for it.",
+  "Three push up mid to see more and pick a fight early.",
 ];
-/** Attackers' edge (log-odds) for each attack plan against each defense setup. */
-export const SWING: number[][] = [
-  [-0.45, 0.45, 0.1, -0.05],
-  [0.45, -0.45, 0.1, -0.05],
-  [0.15, 0.15, -0.2, -0.25],
-  [-0.1, -0.1, 0.05, 0.3],
-];
-
 // ---------- teams ----------
 
 import type { Passive, Role } from "./roles";
@@ -124,6 +116,7 @@ export interface Team {
   habitsReal: boolean;          // buyBias comes from the team's real 2026 buys
   atk: number[]; def: number[]; // how often they run each plan (made up for the game)
   adapt: number;                // chance they counter your most common plan
+  calls?: { atk: "stay" | "switch"; def: "toward" | "hold" | "away"; often: number }; // mid-round habits (made up for the game)
   report: string;               // scouting report
   rating: number;               // average 2026 rating
 }

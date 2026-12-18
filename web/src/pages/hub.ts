@@ -4,7 +4,8 @@ import { mapSvg } from "../game/mapview";
 import { PASSIVES, ROLE_ULT, ROLES, ULT_TEXT } from "../game/roles";
 import { loadLeague } from "../game/league";
 import { dailyNumber, dailySetup, loadMatch, loadProgress, resetProgress, rosterOf, STAGES, today } from "../game/progress";
-import { ATK_TACTICS, DEF_TACTICS, MAP, MAPS, SWING } from "../game/world";
+import { mapModel } from "../game/sim";
+import { ATK_TACTICS, DEF_TACTICS, MAP, MAPS } from "../game/world";
 import { h, link } from "../ui";
 
 export async function hubPage(main: HTMLElement) {
@@ -147,7 +148,18 @@ export function rolesPage(main: HTMLElement) {
 }
 
 export function rulesPage(main: HTMLElement) {
-  const cell = (v: number) => h("td", { class: "r sw", style: { background: v > 0 ? `rgba(231,102,36,${Math.abs(v) * 0.9})` : v < 0 ? `rgba(51,140,237,${Math.abs(v) * 0.9})` : undefined } }, v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2));
+  const cell = (v: number) => {
+    const pts = (1 / (1 + Math.exp(-v)) - 0.5) * 100;
+    return h("td", { class: "r sw", style: { background: pts > 0 ? `rgba(231,102,36,${Math.min(0.6, pts / 6)})` : pts < 0 ? `rgba(51,140,237,${Math.min(0.6, -pts / 6)})` : undefined } }, `${pts > 0.05 ? "+" : ""}${pts.toFixed(1)}`);
+  };
+  const mapTabs = (body: (id: string) => HTMLElement) => {
+    const el = h("div");
+    const draw = (id: string) => el.replaceChildren(
+      h("div", { class: "seg", role: "radiogroup", "aria-label": "Map" }, ...MAPS.map((m) => h("button", { type: "button", role: "radio", class: m.id === id ? "on" : "", "aria-checked": String(m.id === id), onclick: () => draw(m.id) }, m.name))),
+      body(id));
+    draw(MAPS[0].id);
+    return el;
+  };
   main.append(
     h("div", { class: "kicker" }, "How to play"),
     h("h1", {}, "The rules"),
@@ -164,12 +176,19 @@ export function rulesPage(main: HTMLElement) {
         h("li", {}, "Players who survive a lost round get 1,000 instead of the loss bonus, but keep their gun and shield. Winners keep their stuff too and pick guns up off the floor."),
         h("li", {}, "A teammate can buy someone's gun for them (a drop). Shields and abilities you pay for yourself."),
         h("li", {}, "Who wins a round comes from a round model trained on pro VCT rounds: it looks at what both teams spent. Aim, traits and ults make your gear count for more."))),
-    h("section", { class: "block" }, h("h2", {}, "Plans"),
-      h("p", {}, "Before each round you pick a plan, and so do they. Some plans beat others. Orange means good for the attackers, blue means good for the defenders. No plan wins every time, so mix it up: better teams watch your habits and counter the plan you run most."),
-      h("div", { class: "table-scroll" }, h("table", { class: "data swing" },
+    h("section", { class: "block" }, h("h2", {}, "A round"),
+      h("ol", { class: "rules" },
+        h("li", {}, h("b", {}, "Buy and plan. "), "The plan decides where your five start the round and what they can see."),
+        h("li", {}, h("b", {}, "Move out. "), "You only see enemies within two corridors of your living players. If the teams meet on the way, there may be a duel, and first blood is worth a lot."),
+        h("li", {}, h("b", {}, "The mid-round call. "), "Attackers pick a site. Defenders hold or rotate. Both sides decide at the same time."),
+        h("li", {}, h("b", {}, "The hit. "), "The game counts who gets to the site in time along that map's corridors. Late defenders help less the later they are."),
+        h("li", {}, h("b", {}, "The late call. "), "If it's going wrong and some of your players are alive, you retake or save.")),
+      h("p", {}, "Teams have mid-round habits. The scouting report tells you theirs, and the call screen counts what they've done so far. Good teams are harder to read, and they learn yours: make the same call three times out of four and they'll start to expect it.")),
+    h("section", { class: "block" }, h("h2", {}, "Plans by map"),
+      h("p", {}, "How much each plan helps the attackers if both captains then make good mid-round calls, in round win chance. Orange is good for attackers, blue for defenders. The plan is only a nudge: a right or wrong mid-round call can move a round by 10 points or more."),
+      mapTabs((id) => h("div", { class: "table-scroll" }, h("table", { class: "data swing" },
         h("thead", {}, h("tr", {}, h("th", {}, "Attack ↓  Defense →"), ...DEF_TACTICS.map((d) => h("th", { class: "r" }, d)))),
-        h("tbody", {}, ...ATK_TACTICS.map((a, i) => h("tr", {}, h("th", {}, a), ...SWING[i].map(cell)))))),
-      h("p", { class: "small muted" }, "The numbers are a change in the round's log-odds. +0.45 turns a 50% round into about 61%.")),
+        h("tbody", {}, ...ATK_TACTICS.map((a, i) => h("tr", {}, h("th", {}, a), ...mapModel(id).plans[i].map(cell)))))))),
     h("section", { class: "block" }, h("h2", {}, "Ults, momentum and timeouts"),
       h("ul", { class: "rules" },
         h("li", {}, "Every kill, death and plant gives a player one ult point. When the bar is full you can use their role's big play in the buy phase. The enemy uses theirs on rounds where they buy, and you can see when theirs are ready."),
@@ -178,8 +197,8 @@ export function rulesPage(main: HTMLElement) {
     h("section", { class: "block" }, h("h2", {}, "Late calls"),
       h("p", {}, "When a round is going wrong and some of your players are still alive, you choose: retake (all in, and if it fails they die and lose their guns) or save (lose the round but keep the guns for next round). Clutch players make retakes more likely to work.")),
     h("section", { class: "block" }, h("h2", {}, "Maps"),
-      h("p", {}, "Players walk the corridors one at a time and can't see or shoot through walls, so a wrong read means a long run to the other site. On Citadel that run is short; on Foundry mid only drops you back on the B lane."),
-      h("p", { class: "small muted" }, "The map decides how a round plays out, not who wins it: that still comes from buys, plans and aim. The maps are the game's own layouts, not copies of Valorant's."),
+      h("p", {}, "Players walk the corridors one at a time and can't see or shoot through walls, so a wrong rotate means a long run back. On Citadel that run is short; on Foundry mid only drops you back on the B lane."),
+      h("p", { class: "small muted" }, "The maps are the game's own layouts, not copies of Valorant's."),
       h("div", { class: "maps" }, ...MAPS.map((m) => mapCard(m)))),
     h("p", { class: "small muted" }, "Want the real-world maths behind the buy advice? ", link("#/lab", "It's in the Lab.")),
   );

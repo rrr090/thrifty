@@ -439,7 +439,7 @@ button.mapcard { cursor: pointer; } button.mapcard:hover { border-color: rgba(24
 .round { max-width: none; }
 .round-head .vs { display: grid; justify-items: center; }
 .round-head .vs b { color: var(--gold); font-size: 22px; }
-.arena { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; margin-top: 10px; }
+.arena { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 12px; margin-top: 10px; }
 @media (max-width: 860px) { .arena { grid-template-columns: 1fr; } }
 .arena-map { position: relative; aspect-ratio: 100 / 64; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
 .arena-map > svg.map-bg, .arena-map > svg.fx { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -609,3 +609,14 @@ button.hcard.compact.picked, .squad-row .hcard.picked { border-color: var(--gold
 .role-card h2 { margin-bottom: 6px; }
 .lo-name { font: 600 9.5px var(--display); color: var(--ink-2); max-width: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tok-name { font-size: 11px; }
+
+/* Mid-round call */
+.tok.fog { opacity: 0; pointer-events: none; }
+.arena-side { min-width: 0; }
+.late.mid { margin: 0 0 10px; padding: 12px; outline: none; }
+.late.mid .late-title { font-size: 20px; line-height: 1.2; }
+.late.mid p { margin: 0 0 8px; }
+.mid-opts { grid-template-columns: 1fr; margin-bottom: 10px; }
+.round { scroll-margin-top: 172px; }
+@media (max-width: 640px) { .round { scroll-margin-top: 100px; } }
+.round-head .vs b.up { color: #8fc0f5; } .round-head .vs b.down { color: #f3a37a; }

@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../src/engine";
 import {
-  brief, callTimeout, CAP, deserialize, finishRound, isOver, KITS, makePlan, newGame, phase, serialize, startRound, teamCall, ultReady,
-  type Difficulty, type Game,
+  brief, callTimeout, CAP, deserialize, finishRound, isOver, KITS, makePlan, newGame, openRound, ourCallMix, phase, resolveCall, serialize, startRound, teamCall, ultReady,
+  type Difficulty, type Game, type MidCall, type Opening,
 } from "../src/game/sim";
 import type { Beat } from "../src/game/choreo";
 import { leagueFrom } from "../src/game/league";
-import { MAP, SWING } from "../src/game/world";
+import { MAP, MAPS, SCRIMS, type Team } from "../src/game/world";
+import { aimedAt, callValues, midEdge, midModel, other, punish, showSpots, LEANS, type Site } from "../src/game/mid";
 import { clear, navOf, near, spot } from "../src/game/nav";
 import { walkIn } from "../src/game/choreo";
 
@@ -61,7 +62,20 @@ function checkOnMap(id: string, usAttack: boolean, start: { us: string[]; them: 
   expect(bad).toEqual([]);
 }
 
-async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retake = (r: number) => r >= 0.22, opts: Parameters<typeof newGame>[0] = {}) {
+/** Ways to make the mid-round call. */
+type Mid = (g: Game, op: Opening) => MidCall;
+const solved: Mid = (g, op) => {
+  const mix = ourCallMix(g, op);
+  let u = g.rng(), j = 0;
+  while (j < mix.length - 1 && u >= mix[j]) { u -= mix[j]; j++; }
+  return op.options[j];
+};
+const aimOf = (op: Opening): Site => aimedAt(op.usAttack ? op.usTactic : op.themTactic, op.aim) ?? "A";
+const stubborn: Mid = (_, op) => (op.usAttack ? aimOf(op) : "hold");            // never changes the plan
+const jumpy: Mid = (_, op) => (op.usAttack ? other(aimOf(op)) : aimOf(op));     // always switches, always rotates to the noise
+const backwards: Mid = (_, op) => (op.usAttack ? other(aimOf(op)) : other(aimOf(op)));
+
+async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retake = (r: number) => r >= 0.22, opts: Parameters<typeof newGame>[0] = {}, mid: Mid = solved) {
   const g = newGame({ seed, difficulty, ...opts });
   while (!g.over) {
     expect(g.round).toBeLessThan(80);
@@ -73,8 +87,9 @@ async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retak
     expect(plan.ok).toBe(true);
     // Random plan; ults on real buys, like the enemy.
     const ults = call >= 2 || phase(g) !== "normal" ? [...g.us.keys()].filter((i) => ultReady(g.us[i])) : [];
-    const pd = startRound(g, E, b, kits, { tactic: Math.floor(g.rng() * 4), ults });
-    const opening = pd.beats.slice();
+    const op = openRound(g, E, b, kits, { tactic: Math.floor(g.rng() * 4), ults });
+    const pd = resolveCall(g, E, op, mid(g, op));
+    const opening = [...pd.opening, ...pd.beats];
     const log = finishRound(g, E, pd, pd.call ? (retake(pd.call.r) ? "retake" : "save") : null);
     if (opts.map) checkOnMap(opts.map, pd.usAttack, pd.start, [...opening, ...log.beats]);
     for (const m of log.money) { expect(m.after).toBeGreaterThanOrEqual(0); expect(m.after).toBeLessThanOrEqual(CAP); }
@@ -133,11 +148,55 @@ describe("captain mode", () => {
     expect(l2).toEqual(l1);
   });
 
-  it("the plan table has no free win", () => {
-    // Every attack plan loses to some setup and every setup loses to some attack plan.
-    for (let a = 0; a < 4; a++) expect(Math.min(...SWING[a])).toBeLessThan(0);
-    for (let d = 0; d < 4; d++) expect(Math.max(...SWING.map((r) => r[d]))).toBeGreaterThan(0);
+  it("no plan and no mid-round call is a free win", () => {
+    for (const m of MAPS) {
+      const mm = midModel(m);
+      // Plans are fair on average, and close enough that habits and reads matter more.
+      expect(Math.abs(mm.plans.flat().reduce((a, b) => a + b, 0) / 16)).toBeLessThan(1e-9);
+      for (const x of mm.plans.flat()) expect(Math.abs(x)).toBeLessThan(0.2);
+      for (const row of mm.plans) expect(Math.abs(row.reduce((a, b) => a + b, 0) / 4)).toBeLessThan(0.12);
+      for (const [t, aim] of [[0, "A"], [1, "B"], [2, "A"], [2, "B"], [3, "A"]] as [number, Site][]) for (const setup of mm.nav.setups) {
+        const edge = (s: Site, i: number) => midEdge(mm, showSpots(mm.nav, t, aim), setup, s, LEANS[i], t === 3).edge;
+        // The best site depends on the defenders' call, and calling it right always beats calling it wrong.
+        expect(edge("A", 0)).toBeLessThan(edge("B", 0) + 0.05);
+        expect(edge("B", 2)).toBeLessThan(edge("A", 2) + 0.05);
+        expect(edge("A", 0)).toBeLessThan(edge("A", 2));
+        expect(edge("B", 2)).toBeLessThan(edge("B", 0));
+      }
+    }
   });
+
+  it("the enemy learns your mid-round habits, and good reads pay", async () => {
+    // Measured as our average edge per round (log-odds), which is far less noisy than map wins.
+    const players = SCRIMS.players.map((p) => (p.trait === "smoke" ? { ...p, trait: "anchor" as const } : p));
+    const edge = async (mid: Mid, adapt: number, n = 60, calls?: Team["calls"]) => {
+      let sum = 0, rounds = 0;
+      for (let s = 0; s < n; s++) {
+        const { g } = await playMap(20_000 + s, solverBot, 1, undefined, { us: players, team: { ...SCRIMS, players, adapt, calls }, map: MAPS[s % 4].id }, mid);
+        for (const r of g.log) { sum += r.swing; rounds++; }
+      }
+      return sum / rounds;
+    };
+    const reader: Mid = (g, op) => {
+      const v = callValues(midModel(MAP[g.map]), op.usAttack, op.usAttack ? op.usTactic : op.themTactic, op.aim, op.usAttack ? op.themTactic : op.usTactic);
+      return op.options[v.indexOf(Math.max(...v))];
+    };
+    // Reads the scouting report of a predictable team and answers it.
+    const scout: Mid = (g, op) => {
+      const aim = aimedAt(op.usAttack ? op.usTactic : op.themTactic, op.aim), c = g.team.calls!;
+      return aim ? punish(op.usAttack ? c.def : c.atk, aim) : solved(g, op);
+    };
+    const weak = (def: "toward" | "hold" | "away", atk: "stay" | "switch") => ({ atk, def, often: 0.5 });
+    const r = {
+      solved: await edge(solved, 0.6), reader: await edge(reader, 0),
+      scout: (await edge(scout, 0.1, 40, weak("toward", "switch")) + await edge(scout, 0.1, 40, weak("away", "stay"))) / 2, stubborn: await edge(stubborn, 0.6), jumpy: await edge(jumpy, 0.6), backwards: await edge(backwards, 0.6)
+    };
+    console.log("edge per round", r);
+    expect(Math.abs(r.solved)).toBeLessThan(0.05);
+    expect(r.reader).toBeGreaterThan(r.solved + 0.02);
+    expect(r.scout).toBeGreaterThan(0.03);
+    for (const k of ["stubborn", "jumpy", "backwards"] as const) expect(r[k]).toBeLessThan(r.solved - 0.03);
+  }, 120_000);
 
   it("pistol rounds use the 800 kit and half time resets money", async () => {
     const g = newGame({ seed: 7 });
