@@ -1,4 +1,4 @@
-// The game: one full map where you captain five heroes. You call every buy, the plan for the
+// The game: one full map where you captain five players. You call every buy, the plan for the
 // round, ults and timeouts, and late retakes. Both squads play by the same per-player money rules
 // (kits, drops, kept guns and shields, income, loss bonus, survivor rule, 9k cap). Round odds come
 // from the solver's round model and outcomes from real pro rounds (model.json); the enemy captain

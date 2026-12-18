@@ -5,8 +5,11 @@ import {
   brief, callTimeout, CAP, deserialize, finishRound, isOver, KITS, makePlan, newGame, phase, serialize, startRound, teamCall, ultReady,
   type Difficulty, type Game,
 } from "../src/game/sim";
+import type { Beat } from "../src/game/choreo";
 import { leagueFrom } from "../src/game/league";
-import { SWING } from "../src/game/world";
+import { MAP, SWING } from "../src/game/world";
+import { clear, navOf, near, spot } from "../src/game/nav";
+import { walkIn } from "../src/game/choreo";
 
 const root = new URL("../public/data/", import.meta.url);
 const model = JSON.parse(readFileSync(new URL("model.json", root), "utf8"));
@@ -33,6 +36,31 @@ const solverBot: Bot = (g, mix) => {
 const alwaysFull: Bot = () => 3;
 const alwaysSave: Bot = () => 0;
 
+/** Every step follows a corridor, every kill has a clear line, and the spike goes down on site. */
+function checkOnMap(id: string, usAttack: boolean, start: { us: string[]; them: string[] }, beats: Beat[]) {
+  const m = MAP[id], nav = navOf(m);
+  const bad: string[] = [];
+  const walk = walkIn(nav, start, usAttack);
+  if (JSON.stringify(walk[walk.length - 1]) !== JSON.stringify({ us: start.us, them: start.them })) bad.push("walk-in ends elsewhere");
+  if (![...walk[0].us, ...walk[0].them].every((z) => z === nav.atk || z === nav.def)) bad.push("round doesn't start in spawn");
+  let prev: { us: string[]; them: string[] } = walk[0];
+  for (const b of [...walk.slice(1).map((w) => ({ ...w, ev: [] as Beat["ev"] })), ...beats]) {
+    for (const side of ["us", "them"] as const) b[side].forEach((z, i) => {
+      const a = prev[side][i], us = side === "us";
+      if (a !== z && (!near(nav, a, z) || !clear(m, spot(nav, a, us, i), spot(nav, z, us, i)))) bad.push(`move ${a}-${z}`);
+    });
+    for (const e of b.ev) {
+      if (e.t === "kill") {
+        const k = (e.us ? b.us : b.them)[e.killer], v = (e.us ? b.them : b.us)[e.victim];
+        if (!near(nav, k, v) || !clear(m, spot(nav, k, e.us, e.killer), spot(nav, v, !e.us, e.victim))) bad.push(`kill ${k}-${v}`);
+      }
+      if (e.t === "plant" && !nav.siteZone[e.site].includes((e.us ? b.us : b.them)[e.by])) bad.push("plant off site");
+    }
+    prev = b;
+  }
+  expect(bad).toEqual([]);
+}
+
 async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retake = (r: number) => r >= 0.22, opts: Parameters<typeof newGame>[0] = {}) {
   const g = newGame({ seed, difficulty, ...opts });
   while (!g.over) {
@@ -46,7 +74,9 @@ async function playMap(seed: number, bot: Bot, difficulty: Difficulty = 1, retak
     // Random plan; ults on real buys, like the enemy.
     const ults = call >= 2 || phase(g) !== "normal" ? [...g.us.keys()].filter((i) => ultReady(g.us[i])) : [];
     const pd = startRound(g, E, b, kits, { tactic: Math.floor(g.rng() * 4), ults });
+    const opening = pd.beats.slice();
     const log = finishRound(g, E, pd, pd.call ? (retake(pd.call.r) ? "retake" : "save") : null);
+    if (opts.map) checkOnMap(opts.map, pd.usAttack, pd.start, [...opening, ...log.beats]);
     for (const m of log.money) { expect(m.after).toBeGreaterThanOrEqual(0); expect(m.after).toBeLessThanOrEqual(CAP); }
     for (const p of g.them) { expect(p.bank).toBeGreaterThanOrEqual(0); expect(p.bank).toBeLessThanOrEqual(CAP); }
     // The kill feed agrees with who is alive and who got paid for kills.

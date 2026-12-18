@@ -1,4 +1,4 @@
-// The game's front pages: title screen, Champions run, league, heroes, how to play.
+// The game's front pages: title screen, Champions run, league, roles, how to play.
 import { mapCard, opponentCard, proCard, teamBadge, teamPicker, token } from "../game/cards";
 import { mapSvg } from "../game/mapview";
 import { PASSIVES, ROLE_ULT, ROLES, ULT_TEXT } from "../game/roles";
@@ -157,7 +157,6 @@ export function rulesPage(main: HTMLElement) {
       h("ul", { class: "rules" },
         h("li", {}, "Teams are the real VCT 2026 rosters. Each player's aim comes from their 2026 rating, so better players make their gear count for more."),
         h("li", {}, "Roles come from the agents each player played most. Traits come from standout stats: lots of first kills (Entry), a top clutch rate (Clutch), a top headshot rate (Headshot Machine), dying first a lot (Aggressive), or their role."),
-        h("li", {}, "Before each map you put every player on a hero. A hero that fits their role works best; off-role costs about 3% in fights."),
         h("li", {}, "Enemy buy habits (save-happy or force-happy) come from each team's real 2026 buys where we have them. Which site they like is made up for the game."))),
     h("section", { class: "block" }, h("h2", {}, "Money"),
       h("ul", { class: "rules" },
@@ -173,13 +172,14 @@ export function rulesPage(main: HTMLElement) {
       h("p", { class: "small muted" }, "The numbers are a change in the round's log-odds. +0.45 turns a 50% round into about 61%.")),
     h("section", { class: "block" }, h("h2", {}, "Ults, momentum and timeouts"),
       h("ul", { class: "rules" },
-        h("li", {}, "Every kill, death and plant gives a player one ult point. When the bar is full you can use their hero's ult in the buy phase. The enemy uses theirs on rounds where they buy, and you can see when theirs are ready."),
+        h("li", {}, "Every kill, death and plant gives a player one ult point. When the bar is full you can use their role's big play in the buy phase. The enemy uses theirs on rounds where they buy, and you can see when theirs are ready."),
         h("li", {}, "Winning rounds builds momentum (up to ▲▲▲), and losing them tilts your team (down to ▼▼▼). Each step is a small edge or penalty in every fight."),
         h("li", {}, "You get two timeouts per half and one in overtime. A timeout clears tilt and gives you a small boost."))),
     h("section", { class: "block" }, h("h2", {}, "Late calls"),
       h("p", {}, "When a round is going wrong and some of your players are still alive, you choose: retake (all in, and if it fails they die and lose their guns) or save (lose the round but keep the guns for next round). Clutch players make retakes more likely to work.")),
     h("section", { class: "block" }, h("h2", {}, "Maps"),
-      h("p", { class: "small muted" }, "The maps are the game's own layouts, not copies of Valorant's."),
+      h("p", {}, "Players walk the corridors one at a time and can't see or shoot through walls, so a wrong read means a long run to the other site. On Citadel that run is short; on Foundry mid only drops you back on the B lane."),
+      h("p", { class: "small muted" }, "The map decides how a round plays out, not who wins it: that still comes from buys, plans and aim. The maps are the game's own layouts, not copies of Valorant's."),
       h("div", { class: "maps" }, ...MAPS.map((m) => mapCard(m)))),
     h("p", { class: "small muted" }, "Want the real-world maths behind the buy advice? ", link("#/lab", "It's in the Lab.")),
   );

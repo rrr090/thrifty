@@ -1,9 +1,9 @@
-// The top-down round view: a map, ten hero tokens, tracers, the spike and a kill feed.
+// The top-down round view: a map, ten player tokens, tracers, the spike and a kill feed.
 import { h } from "../ui";
 import { avatarSvg, ROLE_ULT } from "./roles";
 import type { Game, Pending, Player } from "./sim";
 import { heldWeapon, WEAPONS } from "./sim";
-import { navOf, type Nav } from "./nav";
+import { navOf, spot, type Nav } from "./nav";
 import { MAP, type GameMap, type Pt } from "./world";
 
 const H = 64; // map box is 100 x 64
@@ -21,34 +21,22 @@ export function weaponSvg(w: number, cls = "wpn"): string {
   return `<svg class="${cls}" viewBox="0 0 40 14" aria-label="${WEAPONS[w].name}" role="img"><path d="${WEAPON_ICON[w]}" fill="currentColor"/></svg>`;
 }
 
-export function mapSvg(m: GameMap, opts: { labels?: boolean } = {}): string {
-  const walls = m.walls.map(([x, y, w, hh]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="1" fill="${m.wall}"/>`).join("");
-  const site = (p: Pt, n: string) => `<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="${m.tint}" opacity=".10"/>
-    <circle cx="${p[0]}" cy="${p[1]}" r="9" fill="none" stroke="${m.tint}" stroke-opacity=".5" stroke-width=".4" stroke-dasharray="1.5 1.2"/>
-    <text x="${p[0]}" y="${p[1] + 2.6}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${m.tint}" opacity=".55" font-family="Chakra Petch, sans-serif">${n}</text>`;
-  const lane = (pts: Pt[]) => `<polyline points="${[m.atk, ...pts].map((p) => p.join(",")).join(" ")}" fill="none" stroke="#fff" stroke-opacity=".05" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>`;
+export function mapSvg(m: GameMap): string {
+  const r = ([x, y, w, hh]: [number, number, number, number], a: string) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" ${a}/>`;
+  // Rooms and corridors on solid ground, outlined: reads like a tactical minimap.
+  const edges = m.areas.map((a) => r(a, `rx=".8" fill="none" stroke="#5b6476" stroke-width=".9"`)).join("");
+  const areas = m.areas.map((a) => r(a, `rx=".8" fill="${m.floor}"`)).join("");
+  const walls = m.walls.map((a) => r(a, `rx=".6" fill="${m.wall}"`)).join("");
   const grid = Array.from({ length: 9 }, (_, i) => `<line x1="${(i + 1) * 10}" y1="0" x2="${(i + 1) * 10}" y2="${H}" stroke="#fff" stroke-opacity=".025" stroke-width=".3"/>`).join("")
     + Array.from({ length: 6 }, (_, i) => `<line x1="0" y1="${(i + 1) * 10}" x2="100" y2="${(i + 1) * 10}" stroke="#fff" stroke-opacity=".025" stroke-width=".3"/>`).join("");
   const spawn = (p: Pt, c: string) => `<rect x="${p[0] - 7}" y="${p[1] - 3}" width="14" height="6" rx="2" fill="${c}" opacity=".12"/>`;
-  if (m.areas) {
-    // Rooms and corridors on solid ground: reads like a real tactical map.
-    const areas = m.areas.map(([x, y, w, hh]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx=".8" fill="${m.floor}"/>`).join("");
-    const edges = m.areas.map(([x, y, w, hh]) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx=".8" fill="none" stroke="#5b6476" stroke-width=".9"/>`).join("");
-    const callouts = (m.callouts ?? []).map(([x, y, t]) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="1.9" font-weight="600" fill="#fff" opacity=".42" font-family="Inter, sans-serif" letter-spacing=".05">${t.toUpperCase()}</text>`).join("");
-    const plant = (p: Pt) => `<rect x="${p[0] - 5}" y="${p[1] - 4}" width="10" height="8" rx="1" fill="${m.tint}" opacity=".13" stroke="${m.tint}" stroke-opacity=".55" stroke-width=".35" stroke-dasharray="1 .8"/>`;
-    const letter = (p: Pt, n: string) => `<text x="${p[0]}" y="${p[1] + 2.4}" text-anchor="middle" font-size="7" font-weight="700" fill="${m.tint}" opacity=".5" font-family="Chakra Petch, sans-serif">${n}</text>`;
-    return `<svg viewBox="0 0 100 ${H}" preserveAspectRatio="xMidYMid meet" class="map-bg" aria-hidden="true">
-      <rect width="100" height="${H}" rx="3" fill="#0d1016"/>${edges}${areas}${grid}
-      ${spawn(m.atk, "#e76624")}${spawn(m.def, "#338ced")}
-      ${plant(m.A)}${plant(m.B)}${letter(m.A, "A")}${letter(m.B, "B")}${walls}${callouts}
-    </svg>`;
-  }
+  const callouts = m.callouts.map(([x, y, t]) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="1.9" font-weight="600" fill="#fff" opacity=".42" font-family="Inter, sans-serif" letter-spacing=".05">${t.toUpperCase()}</text>`).join("");
+  const plant = (p: Pt) => `<rect x="${p[0] - 5}" y="${p[1] - 4}" width="10" height="8" rx="1" fill="${m.tint}" fill-opacity=".13" stroke="${m.tint}" stroke-opacity=".55" stroke-width=".35" stroke-dasharray="1 .8"/>`;
+  const letter = (p: Pt, n: string) => `<text x="${p[0]}" y="${p[1] + 2.4}" text-anchor="middle" font-size="7" font-weight="700" fill="${m.tint}" opacity=".5" font-family="Chakra Petch, sans-serif">${n}</text>`;
   return `<svg viewBox="0 0 100 ${H}" preserveAspectRatio="xMidYMid meet" class="map-bg" aria-hidden="true">
-    <rect width="100" height="${H}" rx="3" fill="${m.floor}"/>${grid}
-    ${lane(m.laneA)}${lane(m.laneB)}${lane(m.laneMid)}
+    <rect width="100" height="${H}" rx="3" fill="#0d1016"/>${edges}${areas}${grid}
     ${spawn(m.atk, "#e76624")}${spawn(m.def, "#338ced")}
-    ${site(m.A, "A")}${site(m.B, "B")}${walls}
-    ${opts.labels ? `<text x="50" y="${m.mid[1] + 1.5}" text-anchor="middle" font-size="3.2" fill="#fff" opacity=".25" font-family="Inter, sans-serif">MID</text>` : ""}
+    ${plant(m.A)}${plant(m.B)}${letter(m.A, "A")}${letter(m.B, "B")}${walls}${callouts}
   </svg>`;
 }
 
@@ -81,7 +69,7 @@ export class Arena {
         h("div", { class: "tok-face", html: avatarSvg(p.role, us ? SIDE.us : SIDE.them) }),
         h("span", { class: "tok-name" }, p.name));
       const atk = us === pd.usAttack;
-      const tok: Tok = { el, pos: this.zonePt(atk ? this.nav.atk : this.nav.def, us, i), alive: true, us, i };
+      const tok: Tok = { el, pos: spot(this.nav, atk ? this.nav.atk : this.nav.def, us, i), alive: true, us, i };
       this.layer.append(el);
       this.place(tok, tok.pos, true);
       return tok;
@@ -98,18 +86,14 @@ export class Arena {
     if (instant) { void t.el.offsetWidth; t.el.style.transition = ""; }
   }
 
-  /** Where a player stands in a zone: small per-player offsets so a stack of players stays readable. */
-  private zonePt(zone: string, us: boolean, i: number): Pt {
-    const p = this.nav.nodes[zone] ?? this.m.mid;
-    // A small ring per side, the two sides a step apart, so a fight in one zone still reads.
-    const ang = (i / 5) * Math.PI * 2 + (us ? 0 : Math.PI / 5);
-    return [p[0] + Math.cos(ang) * 2.1 + (us ? -1.6 : 1.6), p[1] + Math.sin(ang) * 1.7];
-  }
-
   /** Everyone walks to their zone for this beat (one corridor at most). */
   step(b: { us: string[]; them: string[] }) {
-    this.us.forEach((t, i) => { if (t.alive) this.place(t, this.zonePt(b.us[i], true, i)); });
-    this.them.forEach((t, i) => { if (t.alive) this.place(t, this.zonePt(b.them[i], false, i)); });
+    const alive = [...this.us, ...this.them].filter((t) => t.alive);
+    // Finish the last corridor first: a late timer must not let anyone cut the corner through a wall.
+    alive.forEach((t) => { t.el.style.transition = "none"; });
+    void this.layer.offsetWidth;
+    alive.forEach((t) => { t.el.style.transition = ""; });
+    alive.forEach((t) => this.place(t, spot(this.nav, (t.us ? b.us : b.them)[t.i], t.us, t.i)));
   }
 
   kill(usKiller: boolean, killer: number, victim: number, weapon: number) {
@@ -137,7 +121,7 @@ export class Arena {
   plant(usPlanted: boolean, by: number) {
     const site = this.nav.nodes[this.nav.site[this.pd.site]];
     const t = (usPlanted ? this.us : this.them)[by];
-    if (t) this.place(t, this.zonePt(this.nav.site[this.pd.site], usPlanted, by));
+    if (t) this.place(t, spot(this.nav, this.nav.site[this.pd.site], usPlanted, by));
     this.spikeEl?.remove();
     this.spikeEl = h("div", { class: "spike planted", style: { left: `${site[0]}%`, top: `${(site[1] / H) * 100}%` } });
     this.layer.append(this.spikeEl);

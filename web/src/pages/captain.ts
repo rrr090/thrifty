@@ -4,7 +4,7 @@ import { Engine } from "../engine";
 import { mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker, token } from "../game/cards";
 import { PASSIVES, ROLE_ULT, ULT_TEXT } from "../game/roles";
 import { loadLeague, proKey, type League } from "../game/league";
-import type { Beat } from "../game/choreo";
+import { walkIn, type Beat } from "../game/choreo";
 import { Arena, weaponSvg } from "../game/mapview";
 import {
   clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rosterOf, saveMatch, sign,
@@ -152,7 +152,7 @@ function dailyIntro(root: HTMLElement, league: League) {
   root.replaceChildren(...[
     h("div", { class: "kicker" }, `Daily map #${dailyNumber(date)}`),
     h("h1", { class: "vs-title" }, teamBadge(d.us, true), ` ${d.us.name} vs ${d.team.name} `, teamBadge(d.team, true)),
-    h("p", { class: "big-line" }, "Same teams, same heroes, same seed for everyone today. Your buys and calls are the only difference. Post your score."),
+    h("p", { class: "big-line" }, "Same teams, same players, same seed for everyone today. Your buys and calls are the only difference. Post your score."),
     done ? h("div", { class: "block daily-done" }, h("b", {}, `Today: ${done.score[0]}–${done.score[1]}`),
       h("pre", { class: "share-text" }, done.text), shareButton(done.text),
       h("p", { class: "small muted" }, "You can play it again for fun. Only your first run counts.")) : null,
@@ -382,6 +382,9 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
 
 // ---------- the round ----------
 
+/** Time to walk one corridor. Keep it a little above the .tok transition in style.css, or tokens cut corners. */
+const STEP = 380;
+
 async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pending): Promise<RoundLog> {
   let fast = reduceMotion();
   const wait = (ms: number) => new Promise((r) => setTimeout(r, fast ? 0 : ms));
@@ -405,9 +408,9 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pendin
   for (const i of pd.ultsUs) note(`${g.us[i].name}: ${ROLE_ULT[g.us[i].role].name}!`, "gold");
   for (const i of pd.ultsThem) note(`${g.them[i].name} (${g.team.tag}) pops ${ROLE_ULT[g.them[i].role].name}.`, "bad");
   await wait(250);
-  // Opening spots for both plans.
-  arena.step(pd.start);
-  await wait(1100);
+  // Defenders walk out to their setup while the attackers wait behind the barrier.
+  for (const s of walkIn(arena.nav, pd.start, atk).slice(1)) { arena.step(s); await wait(STEP); }
+  await wait(450);
   (head.querySelector(".reveal-t") as HTMLElement).textContent = tacticName(!atk, pd.themTactic);
   arena.say(pd.swing > 0.15 ? `Read them! They ran ${tacticName(!atk, pd.themTactic)}` : pd.countered ? `They read you: ${tacticName(!atk, pd.themTactic)}` : `They ran ${tacticName(!atk, pd.themTactic)}`);
   if (pd.swing > 0.15) note(`Your ${tacticName(atk, pd.usTactic).toLowerCase()} beat their ${tacticName(!atk, pd.themTactic).toLowerCase()}.`, "good");
@@ -418,7 +421,7 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, pd: Pendin
     for (const bt of beats) {
       arena.step(bt);
       const fights = bt.ev.filter((e) => e.t !== "end");
-      await wait(fights.length ? 520 : 380);
+      await wait(fights.length ? STEP + 80 : STEP);
       for (const e of fights) {
         if (e.t === "kill") arena.kill(e.us, e.killer, e.victim, e.weapon);
         else if (e.t === "plant") arena.plant(e.us, e.by);

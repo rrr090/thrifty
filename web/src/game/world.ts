@@ -4,11 +4,10 @@ export type Pt = [number, number];
 export interface GameMap {
   id: string; name: string; blurb: string;
   floor: string; wall: string; tint: string;
-  walls: [number, number, number, number][]; // x, y, w, h in a 100 x 64 box (cover, or solid blocks on open maps)
-  areas?: [number, number, number, number][]; // walkable rooms and corridors; outside them is solid
-  callouts?: [number, number, string][];
-  A: Pt; B: Pt; mid: Pt; atk: Pt; def: Pt;
-  laneA: Pt[]; laneB: Pt[]; laneMid: Pt[]; // attacker routes from spawn towards each site / mid
+  areas: [number, number, number, number][]; // walkable rooms and corridors (x, y, w, h in a 100 x 64 box); the rest is solid
+  walls: [number, number, number, number][]; // cover: solid boxes inside the rooms
+  callouts: [number, number, string][];
+  A: Pt; B: Pt; atk: Pt; def: Pt;            // plant spots and spawns
 }
 
 export const MAPS: GameMap[] = [
@@ -17,40 +16,68 @@ export const MAPS: GameMap[] = [
     id: "kiln", name: "Kiln", blurb: "A brickworks. Long flanks to both sites, a courtyard mid that links to each.",
     floor: "#262b35", wall: "#3c4352", tint: "#ffb35c",
     areas: [
-      [38, 1, 24, 9], [20, 3, 20, 7], [60, 3, 22, 7],          // defender spawn and its two exits
-      [5, 7, 27, 19], [69, 8, 26, 20],                         // A site, B site
-      [45, 9, 10, 16], [39, 23, 22, 19],                       // mid top, courtyard
-      [27, 21, 15, 6], [58, 25, 14, 6],                        // A link, B connector
-      [5, 25, 9, 26], [86, 27, 9, 24],                         // A long, B main
-      [5, 47, 90, 8], [45, 41, 10, 8], [40, 53, 20, 10],       // attacker lobby, mid lane, attacker spawn
+      [38, 1, 24, 10], [20, 2, 20, 9], [60, 2, 22, 9],         // defender spawn and its two exits
+      [5, 7, 27, 20], [69, 7, 26, 21],                         // A site, B site
+      [45, 9, 10, 16], [38, 23, 23, 19],                       // mid top, courtyard
+      [27, 18, 16, 9], [58, 22, 14, 9],                        // A link, B connector
+      [5, 25, 11, 26], [84, 27, 11, 24],                       // A long, B main
+      [5, 46, 90, 9], [45, 40, 10, 8], [40, 53, 20, 10],       // attacker lobby, mid lane, attacker spawn
     ],
-    walls: [[13, 12, 4, 4], [22, 17, 5, 3], [8, 20, 3, 4], [78, 12, 4, 5], [87, 20, 4, 3], [72, 22, 3, 3],
-      [48, 30, 4, 4], [42, 36, 3, 3], [56, 26, 3, 3], [27, 49, 6, 3], [67, 49, 6, 3], [8, 36, 3, 4], [89, 38, 3, 4]],
-    callouts: [[18, 9.5, "A Site"], [9.5, 32, "A Long"], [34, 24.5, "A Link"], [50, 40, "Courtyard"], [50, 13, "Mid Top"],
-      [82, 10.5, "B Site"], [90.5, 34, "B Main"], [65, 28.5, "Connector"], [25, 52, "Lobby"], [75, 52, "Lobby"], [50, 6, "Def Spawn"], [50, 61, "Atk Spawn"]],
-    A: [18, 16], B: [83, 18], mid: [50, 32], atk: [50, 58], def: [50, 5],
-    laneA: [[28, 51], [10, 42], [10, 28]], laneB: [[72, 51], [90, 42], [90, 30]], laneMid: [[50, 46], [50, 37], [50, 27]],
+    walls: [[21, 24, 4, 3], [5, 10, 4, 3], [79, 24.5, 4, 3.5], [91, 9, 4, 4], [39, 37, 4, 5], [57, 37, 4, 5], [55, 23, 3, 2],
+      [26, 46, 6, 1.6], [68, 46, 6, 1.6]],
+    callouts: [[14, 9.5, "A Site"], [10.5, 33, "A Long"], [35, 25.8, "A Link"], [50, 40.5, "Courtyard"], [50, 13, "Mid Top"],
+      [83, 10, "B Site"], [89.5, 33, "B Main"], [65, 30, "Connector"], [24, 54, "Lobby"], [76, 54, "Lobby"], [50, 3, "Def Spawn"], [50, 62, "Atk Spawn"]],
+    A: [16, 18], B: [83, 18], atk: [50, 58.5], def: [50, 6],
   },
   {
-    id: "foundry", name: "Foundry", blurb: "An old steelworks. Two long lanes and a tight mid.",
-    floor: "#1d2129", wall: "#353b47", tint: "#f5a142",
-    walls: [[30, 8, 6, 26], [64, 8, 6, 26], [38, 20, 24, 5], [8, 30, 16, 5], [76, 30, 16, 5], [30, 42, 12, 5], [58, 42, 12, 5], [44, 50, 12, 4]],
-    A: [17, 15], B: [83, 15], mid: [50, 33], atk: [50, 58], def: [50, 6],
-    laneA: [[30, 54], [16, 44], [14, 26]], laneB: [[70, 54], [84, 44], [86, 26]], laneMid: [[50, 46], [50, 36], [50, 29]],
+    // Two long lanes and a tight mid. Mid opens into A up top, but only onto the B lane: B is the long way round.
+    id: "foundry", name: "Foundry", blurb: "An old steelworks. A tight mid that opens into A; B is the long way round.",
+    floor: "#262a33", wall: "#454c5a", tint: "#f5a142",
+    areas: [
+      [38, 1, 24, 11], [28, 2, 12, 9], [60, 2, 12, 9],         // defender spawn, two doors
+      [4, 3, 26, 25], [70, 3, 26, 20],                         // A site, B site
+      [45, 10, 10, 38], [28, 16.5, 19, 10],                      // mid shaft, catwalk to A
+      [53, 32, 33, 9],                                         // rail: mid to the B lane
+      [5, 26, 11, 22], [84, 21, 11, 27],                       // A lane, B lane
+      [5, 46, 90, 9], [40, 53, 20, 10],                        // lobby, attacker spawn
+    ],
+    walls: [[19, 24.5, 5, 3.5], [4, 4, 4, 4], [75, 18, 4, 3], [91, 4, 4, 4], [75, 4, 4, 2], [66, 32, 5, 1.6], [26, 46, 6, 1.6], [68, 46, 6, 1.6]],
+    callouts: [[13, 6, "A Site"], [10.5, 33, "A Lane"], [37, 26, "Catwalk"], [50, 33, "Shaft"], [85, 6, "B Site"],
+      [89.5, 30, "B Lane"], [70, 40, "Rail"], [24, 54, "Lobby"], [76, 54, "Lobby"], [50, 3, "Def Spawn"], [50, 62, "Atk Spawn"]],
+    A: [15, 13], B: [84, 13], atk: [50, 58.5], def: [50, 6.5],
   },
   {
-    id: "lagoon", name: "Lagoon", blurb: "A flooded resort. A is wide open, B is a corridor.",
-    floor: "#162127", wall: "#2c4048", tint: "#4fd1c5",
-    walls: [[22, 26, 22, 5], [58, 6, 5, 22], [74, 26, 18, 5], [40, 38, 6, 12], [60, 38, 6, 12], [10, 44, 14, 4], [76, 44, 14, 4], [46, 16, 8, 4]],
-    A: [22, 14], B: [84, 14], mid: [52, 32], atk: [50, 58], def: [44, 6],
-    laneA: [[32, 54], [26, 40], [22, 24]], laneB: [[72, 54], [80, 40], [84, 24]], laneMid: [[52, 48], [53, 38], [52, 26]],
+    // A has two attacker entrances and a wide mouth to mid. B has one narrow lane and a culvert.
+    id: "lagoon", name: "Lagoon", blurb: "A flooded resort. A is wide open with two ways in, B is one long corridor.",
+    floor: "#1d2c33", wall: "#37505a", tint: "#4fd1c5",
+    areas: [
+      [40, 1, 22, 11], [32, 3, 12, 10], [60, 2, 14, 9],        // defender spawn, two exits
+      [4, 3, 34, 26], [72, 2, 23, 22],                         // A site, B site
+      [5, 27, 13, 20], [24, 27, 13, 20],                       // beach, pier
+      [46, 10, 11, 37], [36, 15, 12, 11],                      // mid, the boardwalk into A
+      [55, 14, 19, 9], [84, 22, 11, 26],                       // culvert, B corridor
+      [5, 45, 90, 10], [40, 53, 22, 10],                       // lobby, attacker spawn
+    ],
+    walls: [[19, 4, 5, 3], [20, 25, 3, 4], [4, 10, 3, 4], [76, 3, 4, 3], [91, 4, 4, 4], [76, 21, 4, 3], [55, 26, 2, 3], [72, 45, 5, 1.8]],
+    callouts: [[11, 6.5, "A Site"], [11.5, 36, "Beach"], [30.5, 36, "Pier"], [42, 17, "Boardwalk"], [51, 32, "Mid"],
+      [85, 5, "B Site"], [89.5, 33, "Corridor"], [64, 22, "Culvert"], [21, 54, "Lobby"], [78, 54, "Lobby"], [51, 3, "Def Spawn"], [51, 62, "Atk Spawn"]],
+    A: [14, 18], B: [84, 13], atk: [51, 58.5], def: [51, 6.5],
   },
   {
-    id: "citadel", name: "Citadel", blurb: "A mountain fortress. Sites sit close to defender spawn.",
-    floor: "#211c26", wall: "#3e3348", tint: "#c08bff",
-    walls: [[26, 12, 4, 22], [70, 12, 4, 22], [34, 26, 32, 4], [12, 38, 18, 4], [70, 38, 18, 4], [44, 44, 12, 8], [18, 20, 6, 6], [76, 20, 6, 6]],
-    A: [20, 12], B: [80, 12], mid: [50, 36], atk: [50, 59], def: [50, 7],
-    laneA: [[34, 54], [18, 46], [16, 28]], laneB: [[66, 54], [82, 46], [84, 28]], laneMid: [[40, 46], [50, 38], [50, 30]],
+    // Both sites open straight off defender spawn, so rotations are quick. Mid never reaches spawn: only two stairs up.
+    id: "citadel", name: "Citadel", blurb: "A mountain fortress. Sites sit right next to defender spawn, so help comes fast.",
+    floor: "#2c2633", wall: "#51455f", tint: "#c08bff",
+    areas: [
+      [5, 3, 90, 19],                                          // the hall: A, defender spawn, B
+      [5, 20, 11, 28], [84, 20, 11, 28],                       // west ramp, east ramp
+      [20, 20, 11, 20], [69, 20, 11, 20],                      // west stairs, east stairs
+      [20, 30, 60, 11], [44.5, 39, 11, 9],                     // courtyard, gate
+      [5, 45, 90, 10], [40, 53, 20, 10],                       // lobby, attacker spawn
+    ],
+    walls: [[37, 3, 4, 5], [37, 17, 4, 5], [59, 3, 4, 5], [59, 17, 4, 5], [17, 3, 4, 4], [79, 3, 4, 4], [47, 30, 6, 1.6], [26, 45, 6, 1.8], [68, 45, 6, 1.8]],
+    callouts: [[27, 6, "A Site"], [73, 6, "B Site"], [10.5, 30, "W Ramp"], [89.5, 30, "E Ramp"], [25.5, 28, "Stairs"], [74.5, 28, "Stairs"],
+      [50, 40, "Courtyard"], [50, 46, "Gate"], [50, 6, "Def Spawn"], [50, 62, "Atk Spawn"]],
+    A: [26, 13], B: [74, 13], atk: [50, 58.5], def: [50, 12.5],
   },
 ];
 export const MAP: Record<string, GameMap> = Object.fromEntries(MAPS.map((m) => [m.id, m]));

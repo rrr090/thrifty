@@ -2,7 +2,7 @@ import { getJSON, h, link, mixBar, legendBuys, pct } from "../ui";
 import { loadQuiz, questionCard } from "./play";
 
 const TOOLS: [string, string, string][] = [
-  ["#/", "Back to the game", "Captain five heroes through a full map. Every buy, every plan, every retake is your call."],
+  ["#/", "Back to the game", "Captain five pros through a full map. Every buy, every plan, every retake is your call."],
   ["#/play", "Play the quiz", "Ten real pro buy rounds. Make the call, then see who was right."],
   ["#/coach", "Ask the coach", "Plug in the score and both banks. Get the buy, solved on the spot."],
   ["#/cheatsheet", "Cheat sheet", "A blackjack-style card for when to save and when to go all in."],

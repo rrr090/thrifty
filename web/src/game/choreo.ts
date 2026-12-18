@@ -26,7 +26,7 @@ export function choreoInit(nav: Nav, usAttack: boolean, atkT: number, defT: numb
   const laneOf = (s: "A" | "B") => nav.via[s];
   const atkRoutes = [0, 1, 2, 3, 4].map((i) => {
     if (atkT === 3) return path(nav, nav.atk, nav.slow[i]); // spread out, collapse later
-    const via = atkT === 0 ? nav.via.A : atkT === 1 ? nav.via.B : i < 3 ? laneOf(site) : nav.via.mid;
+    const via = atkT === 0 ? nav.via.A : atkT === 1 ? nav.via.B : i < 3 ? laneOf(site) : nav.mid[site];
     return [...path(nav, nav.atk, via), ...path(nav, via, target)];
   });
   const defSpots = nav.setups[defT];
@@ -47,6 +47,18 @@ export interface SegmentIn {
   usPow: number[]; thPow: number[]; usW: number[]; thW: number[];
   plant: boolean;      // the spike must go down in this segment
   converge: boolean;   // late-round: everyone heads for the site
+}
+
+/** Before the barriers drop: defenders walk out of spawn to their setup, attackers wait. One entry per corridor. */
+export function walkIn(nav: Nav, start: { us: string[]; them: string[] }, usAttack: boolean): { us: string[]; them: string[] }[] {
+  const def = usAttack ? start.them : start.us;
+  const atk = usAttack ? start.us : start.them;
+  const routes = def.map((z) => [nav.def, ...path(nav, nav.def, z)]);
+  const steps = Math.max(...routes.map((r) => r.length));
+  return Array.from({ length: steps }, (_, n) => {
+    const d = routes.map((r) => r[Math.min(n, r.length - 1)]);
+    return usAttack ? { us: atk, them: d } : { us: d, them: atk };
+  });
 }
 
 /** Play from the current state until the dead are dead (and the spike is down, if it has to be). */
@@ -124,15 +136,13 @@ export function choreoRun(c: Choreo, nav: Nav, rng: () => number, s: SegmentIn):
         if (!alive(side)[i] || busy[side].has(i)) continue;
         if (!r[i].length) {
           const onSite = zone.includes(ps[i]);
-          if (s.converge && ps[i] !== target && !(onSite && rng() < 0.5)) r[i] = path(nav, ps[i], target);
+          if ((s.converge || c.beat > 45) && ps[i] !== target && !(onSite && rng() < 0.5)) r[i] = path(nav, ps[i], target);
           else if (isAtk && !c.slowHeld && !onSite) r[i] = path(nav, ps[i], target);
           else if (!isAtk && c.alert && !onSite) r[i] = path(nav, ps[i], target);
         }
         if (r[i].length) ps[i] = r[i].shift()!;
       }
     }
-    // Something has gone wrong if it drags on: bring everyone together on site.
-    if (c.beat > 90) for (const side of ["us", "them"] as const) pos(side).forEach((_, i) => { pos(side)[i] = target; c.routes[side][i] = []; });
 
     beats.push({ us: c.us.slice(), them: c.them.slice(), ev });
   }
