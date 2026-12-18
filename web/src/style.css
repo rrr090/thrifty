@@ -620,3 +620,29 @@ button.hcard.compact.picked, .squad-row .hcard.picked { border-color: var(--gold
 .round { scroll-margin-top: 172px; }
 @media (max-width: 640px) { .round { scroll-margin-top: 100px; } }
 .round-head .vs b.up { color: #8fc0f5; } .round-head .vs b.down { color: #f3a37a; }
+
+/* Who goes where */
+.buy-main { display: grid; gap: 14px; min-width: 0; }
+.planner { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 18px; align-items: start; margin: 0; }
+.planner .tac-grid { grid-template-columns: 1fr; }
+.lineup { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+.lineup > .row-label, .lineup > .small { grid-column: 1 / -1; margin: 0; }
+.lineup .slots { grid-template-columns: 1fr; }
+@media (max-width: 760px) { .planner, .lineup { grid-template-columns: 1fr; } .planner .tac-grid, .lineup .slots { grid-template-columns: 1fr 1fr; } }
+.lineup .row-label { display: flex; align-items: center; gap: 8px; }
+.btn.xs { font-size: 11.5px; padding: 3px 8px; min-height: 0; }
+.lineup-map { position: relative; aspect-ratio: 100 / 64; border-radius: 10px; overflow: hidden; }
+.lm-art, .lm-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lm-tok { position: absolute; width: 6%; min-width: 18px; aspect-ratio: 1; transform: translate(-50%, -50%); transition: left .25s, top .25s; pointer-events: none; }
+.lm-tok .face { width: 100%; height: 100%; display: block; }
+.lm-tok.on { filter: drop-shadow(0 0 4px var(--gold)); z-index: 2; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.slot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 7px; align-items: center; text-align: left; background: #252b38; border: 2px solid transparent; color: var(--ink); border-radius: 9px; padding: 5px 8px; cursor: pointer; font: inherit; }
+.slot .face { grid-row: 1 / 3; }
+.slot b { font: 700 13px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot > span:last-child { font-size: 11px; color: var(--ink-2); line-height: 1.25; }
+.slot.key > span:last-child { color: var(--gold); }
+.slot:hover { border-color: rgba(245,197,66,.5); } .slot.on { border-color: var(--gold); background: rgba(245,197,66,.12); }
+.slot:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+/* One column: plan first, then the buy and Lock in, then the players. */
+@media (max-width: 960px) { .buy-main { display: contents; } .planner { order: -2; } .buy-side { order: -1; } }

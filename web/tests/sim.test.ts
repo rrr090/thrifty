@@ -9,6 +9,8 @@ import type { Beat } from "../src/game/choreo";
 import { leagueFrom } from "../src/game/league";
 import { MAP, MAPS, SCRIMS, type Team } from "../src/game/world";
 import { aimedAt, callValues, midEdge, midModel, other, punish, showSpots, LEANS, type Site } from "../src/game/mid";
+import { autoJobs, slotsOf } from "../src/game/jobs";
+import { comeback, escapeChance } from "../src/game/mid";
 import { clear, navOf, near, spot } from "../src/game/nav";
 import { walkIn } from "../src/game/choreo";
 
@@ -197,6 +199,48 @@ describe("captain mode", () => {
     expect(r.scout).toBeGreaterThan(0.03);
     for (const k of ["stubborn", "jumpy", "backwards"] as const) expect(r[k]).toBeLessThan(r.solved - 0.03);
   }, 120_000);
+
+  it("jobs: first in fights and dies more, last man lives, and the coach's default is sensible", async () => {
+    const people = [["Duelist", "entry"], ["Initiator", "intel"], ["Controller", "smoke"], ["Sentinel", "anchor"], ["Initiator", "clutch"]]
+      .map(([role, passive]) => ({ role, passive, power: 100, weapon: 3 })) as Parameters<typeof autoJobs>[1];
+    const nav = navOf(MAPS[0]);
+    expect(autoJobs(slotsOf(nav, true, 0, "A"), people)[0]).toBe(0);          // the entry goes first
+    const stack = slotsOf(nav, false, 0, "A");
+    expect(autoJobs(stack, people)[stack.findIndex((x) => x.solo)]).toBe(3);  // the anchor holds alone
+    // Same five players, so any difference comes from the job.
+    const players = SCRIMS.players.map((p) => ({ ...p, trait: "bank" as const, aim: 81 }));
+    const n = { first: 0, last: 0, mid: 0, duels: 0, duelFirst: 0, rounds: 0 };
+    for (let s = 0; s < 60; s++) {
+      const g = newGame({ seed: 900 + s, us: players, team: { ...SCRIMS, players }, map: MAPS[s % 4].id });
+      while (!g.over) {
+        const b = await brief(g, E);
+        const pd = startRound(g, E, b, teamCall(g, 3), { tactic: s % 4, jobs: [4, 0, 1, 2, 3] });
+        if (pd.usAttack) {
+          n.rounds++; n.first += +pd.usAlive[4]; n.last += +pd.usAlive[3]; n.mid += +pd.usAlive[1];
+          if (pd.duel) { n.duels++; n.duelFirst += +(pd.duel.us === 4); }
+        }
+        const log = finishRound(g, E, pd, pd.call ? "save" : null);
+        if (log.call) {
+          expect(["saved", "caught"]).toContain(log.call);
+          expect(log.usAlive).toBeLessThanOrEqual(pd.call!.alive);
+        }
+      }
+    }
+    console.log("jobs", n);
+    expect(n.first).toBeLessThan(n.mid * 0.9);
+    expect(n.last).toBeGreaterThan(n.mid * 1.1);
+    expect(n.duelFirst / n.duels).toBeGreaterThan(0.3);
+  }, 60_000);
+
+  it("late calls depend on the map", () => {
+    const nav = navOf(MAP.kiln), base = { theirs: ["AS", "AS"], myPow: [4000, 4000], theirPow: [4000, 4000], site: "A" as Site, attack: false, planted: true, clutch: false };
+    const near1 = comeback(nav, { ...base, mine: ["AX", "AX"] }), far = comeback(nav, { ...base, mine: ["BS", "BS"] }), split = comeback(nav, { ...base, mine: ["AX", "AL"] });
+    expect(near1.r).toBeGreaterThan(far.r);
+    expect(split.r).toBeGreaterThan(near1.r);
+    expect(comeback(nav, { ...base, mine: ["AX", "AX"], myPow: [900, 900] }).r).toBeLessThan(near1.r);
+    expect(escapeChance(nav, "AS", ["AS"])).toBeLessThan(escapeChance(nav, "AX", ["AS"]));
+    expect(escapeChance(nav, "BS", ["AS"])).toBe(1);
+  });
 
   it("pistol rounds use the 800 kit and half time resets money", async () => {
     const g = newGame({ seed: 7 });

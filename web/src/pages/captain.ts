@@ -6,14 +6,15 @@ import { PASSIVES, ROLE_ULT, ULT_TEXT } from "../game/roles";
 import { loadLeague, proKey, type League } from "../game/league";
 import { walkIn, type Beat } from "../game/choreo";
 import { aimedAt, LEANS, other, spotted, type Habit, type Lean, type Site } from "../game/mid";
-import { hops, type Nav } from "../game/nav";
-import { Arena, weaponSvg } from "../game/mapview";
+import { hops, navOf, spot, type Nav } from "../game/nav";
+import { slotsOf, zoneName } from "../game/jobs";
+import { Arena, mapSvg, weaponSvg } from "../game/mapview";
 import {
   clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rosterOf, saveMatch, sign,
   STAGES, startRun, today, type Mode,
 } from "../game/progress";
 import {
-  brief, callKits, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, openRound, phase,
+  brief, callKits, defaultJobs, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, openRound, phase,
   resolveCall, TEAM_CALLS, teamBuyName, theirCalls, ultCost, ultReady, usAttacking, WEAPONS,
   type Briefing, type Difficulty, type Ev, type Game, type Kit, type MidCall, type Opening, type Pending, type Player, type RoundLog,
 } from "../game/sim";
@@ -206,6 +207,7 @@ async function run(root: HTMLElement, ctx: Ctx, league: League) {
     ].filter((x): x is HTMLElement => !!x));
   };
 
+  const book: JobBook = {};
   const loop = async () => {
     while (!g.over) {
       if (!root.isConnected) return;
@@ -213,7 +215,7 @@ async function run(root: HTMLElement, ctx: Ctx, league: League) {
       const b = await brief(g, engine);
       chances.push(b.chance);
       drawBoard(b);
-      const orders = await buyPhase(stage, g, b, () => drawBoard(b));
+      const orders = await buyPhase(stage, g, b, book, () => drawBoard(b));
       const op = openRound(g, engine, b, orders.kits, orders);
       const log = await playRound(stage, g, engine, op);
       drawBoard(null);
@@ -257,14 +259,21 @@ function ultPips(p: Player): HTMLElement {
 
 // ---------- buy phase ----------
 
-interface BuyOut { kits: Kit[]; tactic: number; ults: number[] }
+interface BuyOut { kits: Kit[]; tactic: number; ults: number[]; aim: Site; jobs: number[] }
+/** Job changes the captain made, by plan, kept for the rest of the map. */
+type JobBook = Record<string, number[]>;
 
-function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => void): Promise<BuyOut> {
+function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redrawBoard: () => void): Promise<BuyOut> {
   return new Promise((resolve) => {
     const ph = phase(g);
     const atk = usAttacking(g);
     let kits = callKits(g.us, 3, ph);
     let tactic = atk ? 3 : 2;
+    let aim: Site = "A";
+    let held: number | null = null; // the slot picked up for a swap
+    const bookKey = () => `${atk ? "atk" : "def"}${tactic}${atk && tactic === 2 ? aim : ""}`;
+    const aimNow = (): Site => (atk && tactic < 2 ? (tactic === 0 ? "A" : "B") : aim);
+    const jobsNow = () => book[bookKey()] ?? defaultJobs(g, true, kits, tactic, aimNow());
     const ults = new Set<number>();
     let analystOpen = false;
     const usA = g.usFirstAttack;
@@ -279,9 +288,35 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
         h("div", { class: "row-label" }, atk ? "Attack plan" : "Defense setup"),
         h("div", { class: "tac-grid" }, ...(atk ? ATK_TACTICS : DEF_TACTICS).map((name, t) => h("button", {
           type: "button", class: `tac${tactic === t ? " on" : ""}${revealed && counterOf(g.map, atk, b.themTactic) === t ? " best" : ""}`,
-          "aria-pressed": String(tactic === t), onclick: () => { tactic = t; draw(); },
+          "aria-pressed": String(tactic === t), onclick: () => { tactic = t; held = null; draw(); },
         }, h("b", {}, name), h("span", {}, (atk ? ATK_ABOUT : DEF_ABOUT)[t])))),
         revealed ? h("div", { class: "scouted" }, "Scouted: they're running ", h("b", {}, tacticName(!atk, b.themTactic)), ". Best answer is highlighted.") : null);
+
+      const m = MAP[g.map], nav = navOf(m);
+      const jobs = jobsNow(), slots = slotsOf(nav, atk, tactic, aimNow());
+      const lineup = h("div", { class: "lineup" },
+        h("div", { class: "row-label" }, "Who goes where",
+          atk && tactic === 2 ? h("button", { type: "button", class: "btn ghost xs", onclick: () => { aim = other(aim); held = null; draw(); } }, `Splitting ${aim} · change`) : null,
+          book[bookKey()] ? h("button", { type: "button", class: "btn ghost xs", onclick: () => { delete book[bookKey()]; held = null; draw(); } }, "Reset") : null),
+        h("div", { class: "lineup-map" }, h("div", { class: "lm-art", html: mapSvg(m) }),
+          ...slots.map((sl, i) => {
+            const [x, y] = spot(nav, sl.zone, true, i);
+            return h("div", { class: `lm-tok${held === i ? " on" : ""}`, title: g.us[jobs[i]].name, style: { left: `${x}%`, top: `${(y / 64) * 100}%` } }, token(g.us[jobs[i]].role, "#2f7fd6", "face"));
+          })),
+        h("div", { class: "slots" }, ...slots.map((sl, i) => h("button", {
+          type: "button", class: `slot${held === i ? " on" : ""}${sl.first || sl.last || sl.solo ? " key" : ""}`, "aria-pressed": String(held === i), title: sl.about,
+          onclick: () => {
+            if (held === null) held = i;
+            else {
+              if (held !== i) { const o = jobs.slice(); [o[held], o[i]] = [o[i], o[held]]; book[bookKey()] = o; }
+              held = null;
+            }
+            draw();
+          },
+        }, token(g.us[jobs[i]].role, g.usTeam.color, "face xs"), h("b", {}, g.us[jobs[i]].name),
+          h("span", {}, / Site$/.test(zoneName(m, nav, sl.zone)) ? sl.job : `${sl.job} · ${zoneName(m, nav, sl.zone)}`)))),
+        h("div", { class: "small muted" }, held !== null ? `Swap ${g.us[jobs[held]].name} with… (${slots[held].about})`
+          : atk ? "Tap two players to swap. First in takes the duel, last man usually keeps their gun." : "Tap two players to swap. Better players hold longer, so think about who's alone."));
 
       const calls = ph === "pistol"
         ? h("p", { class: "muted small", style: { margin: "0" } }, "Pistol round: everyone spends their 800 on a light shield and abilities. Pick a plan and lock it in.")
@@ -332,9 +367,9 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, redrawBoard: () => v
           g.timeouts[0] > 0 ? `Call timeout (${g.timeouts[0]} left)` : "None left this half"),
         h("div", { class: "small muted" }, g.morale[0] < 0 ? "Your team is tilted. A timeout resets it and gives a small boost." : "Use it when the team is tilted (after losses in a row)."));
 
-      const lock = h("button", { class: "btn lock", type: "button", disabled: plan.ok ? undefined : true, onclick: () => resolve({ kits, tactic, ults: [...ults] }) },
+      const lock = h("button", { class: "btn lock", type: "button", disabled: plan.ok ? undefined : true, onclick: () => resolve({ kits, tactic, ults: [...ults], aim: aimNow(), jobs: jobsNow() }) },
         plan.ok ? "Lock in" : plan.why);
-      stage.replaceChildren(h("div", { class: "buy" }, squad, h("div", { class: "buy-side" }, tactics, calls, summary, drops, lock, enemy, timeout, analyst)));
+      stage.replaceChildren(h("div", { class: "buy" }, h("div", { class: "buy-main" }, squad, h("div", { class: "block planner" }, tactics, lineup)), h("div", { class: "buy-side" }, calls, summary, drops, lock, enemy, timeout, analyst)));
     };
 
     const playerCard = (p: Player, i: number, plan: ReturnType<typeof makePlan>) => {
@@ -462,7 +497,7 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   if (pd.call) {
     fast = reduceMotion();
     decision = await lateCall(box, g, pd);
-    note(decision === "retake" ? "You call the retake. Everyone goes in…" : "You call the save. Guns stay home.", "gold");
+    note(decision === "retake" ? "You go for it…" : "You call the save. Run!", "gold");
   } else if (pd.aiCall) {
     const a = pd.aiCall;
     note(a.tried ? `They're down ${a.alive}v${a.vs} and go for it…` : `They're down ${a.alive}v${a.vs} and save.`, "muted");
@@ -471,6 +506,9 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   const rest = log.events.slice(pd.events.length);
   await play(log.beats);
   if (pd.aiCall?.tried) note(pd.aiCall.won ? "…and they steal it." : "…and you shut it down.", pd.aiCall.won ? "bad" : "good");
+  if (pd.aiCall?.caught) note(`You hunt down ${pd.aiCall.caught === 1 ? "one of them" : `${pd.aiCall.caught} of them`}. No guns saved there.`, "good");
+  if (log.call === "saved" && log.usAlive < pd.call!.alive) note("One of them got caught.", "bad");
+  if (log.call === "caught") note("They got hunted down. The guns are gone too.", "bad");
   if (log.call === "retake-won") note("…and it works. Round stolen!", "good");
   if (log.call === "retake-lost") note("…and it doesn't work.", "bad");
   const end = rest.find((e) => e.t === "end");
@@ -546,23 +584,31 @@ function buyLabel(pd: Opening) {
 
 function lateCall(box: HTMLElement, g: Game, pd: Pending): Promise<"retake" | "save"> {
   const c = pd.call!;
-  const alive = g.us.filter((_, i) => pd.usAlive[i]);
-  const guns = g.us.reduce((s, p, i) => s + (pd.usAlive[i] ? WEAPONS[heldWeapon(p, pd.plan.kits[i])].value : 0), 0);
-  const what = c.usAttack ? (c.planted ? "Spike's down but they're on it" : "Clock's running out") : (c.planted ? "Spike's planted" : "They're on your site");
+  const idx = [0, 1, 2, 3, 4].filter((i) => pd.usAlive[i]);
+  const gun = (i: number) => WEAPONS[heldWeapon(g.us[i], pd.plan.kits[i])];
+  const guns = idx.reduce((s, i) => s + gun(i).value, 0);
+  const what = c.usAttack ? (c.planted ? "Spike's down, but they're coming" : "The clock's running out") : (c.planted ? "The spike is ticking" : "They're on your site");
+  const go = c.usAttack ? (c.planted ? "Defend the spike" : "Go for it") : "Retake";
+  const why = [
+    c.planted && !c.usAttack ? (c.away <= 1 ? "You're close" : `You're ${Math.round(c.away)} corridors off`) : null,
+    c.planted && c.usAttack && c.away <= 1 ? "They have to come to you" : null,
+    idx.length > 1 ? (c.doors > 1 ? "you can come in from two sides" : "you only have one way in") : null,
+    c.guns > 1.1 ? "you have the better guns" : c.guns < 0.9 ? "they have the better guns" : null,
+    c.clutch ? "your clutch player is up" : null,
+  ].filter((x): x is string => !!x).join(", ");
   return new Promise((resolve) => {
-    const panel = h("div", { class: "late" },
+    const pick = (x: "retake" | "save") => { panel.remove(); resolve(x); };
+    const opt = (x: "retake" | "save", title: string, sub: string) => h("button", { type: "button", class: "tac", onclick: () => pick(x) }, h("b", {}, title), h("span", {}, sub));
+    const panel = h("div", { class: "late mid", tabindex: "-1", role: "group", "aria-label": "Late call" },
       h("div", { class: "kicker" }, "Your call"),
       h("div", { class: "late-title" }, `${c.alive}v${c.vs}. ${what}.`),
-      h("div", { class: "late-faces" }, ...alive.map((p) => token(p.role, g.usTeam.color, "face md", p.name))),
-      h("p", { class: "small" },
-        `${c.clutch ? "Your clutch player is still up. " : ""}Retake and you win the round about ${pct(c.r)} of the time; if it fails they die, lose their guns and get the loss bonus. `,
-        `Save and you lose the round but keep ${k(guns)} of guns, and they get 1,000 each.`),
-      h("div", { class: "cta" },
-        h("button", { class: "btn", type: "button", onclick: () => { panel.remove(); resolve("retake"); } }, `Retake (${pct(c.r)})`),
-        h("button", { class: "btn ghost", type: "button", onclick: () => { panel.remove(); resolve("save"); } }, "Save the guns")));
-    box.querySelector(".arena")!.after(panel);
-    (panel.querySelector("button") as HTMLButtonElement).focus({ preventScroll: true });
-    panel.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      why ? h("p", { class: "small" }, `${why[0].toUpperCase()}${why.slice(1)}.`) : null,
+      h("div", { class: "tac-grid mid-opts" },
+        opt("retake", `${go} · ${pct(c.r)} to win`, "If it fails, everyone left dies and loses their gun."),
+        opt("save", "Save the guns", guns ? `You lose the round but could keep ${k(guns)} of guns.` : "You lose the round. No guns worth keeping.")),
+      h("p", { class: "small" }, h("b", {}, "Getting away: "), idx.map((i) => `${g.us[i].name} (${gun(i).name}) ${pct(c.out[i])}`).join(" · ")));
+    box.querySelector(".arena-side")!.prepend(panel);
+    panel.focus({ preventScroll: true });
   });
 }
 
@@ -609,7 +655,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
   const matched = graded.filter((r) => r.grade!.loss < 0.002).length;
   const worst = graded.slice().sort((a, b) => b.grade!.loss - a.grade!.loss).filter((r) => r.grade!.loss >= 0.005).slice(0, 3);
   const retakes = g.log.filter((r) => r.call === "retake-won" || r.call === "retake-lost");
-  const saves = g.log.filter((r) => r.call === "saved").length;
+  const saves = g.log.filter((r) => r.call === "saved").length, caught = g.log.filter((r) => r.call === "caught").length;
   const reads = g.log.filter((r) => r.swing > 0.15).length, readBy = g.log.filter((r) => r.countered).length;
   const mvp = g.us.slice().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0];
   const run = loadProgress().run;
@@ -646,8 +692,8 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
         h("div", { class: "end-stat" }, h("div", {}, h("b", {}, "Mid-round calls"),
           h("div", { class: "small muted" }, `You out-called them in ${reads} rounds. They out-called you in ${readBy}.`))),
         h("div", { class: "end-stat" }, h("div", {}, h("b", {}, "Late calls"),
-          h("div", { class: "small muted" }, retakes.length || saves
-            ? `${retakes.filter((r) => r.call === "retake-won").length} of ${retakes.length} retakes worked · ${saves} save${saves === 1 ? "" : "s"}`
+          h("div", { class: "small muted" }, retakes.length || saves || caught
+            ? `${retakes.filter((r) => r.call === "retake-won").length} of ${retakes.length} retakes worked · ${saves} save${saves === 1 ? "" : "s"}${caught ? ` · caught ${caught}×` : ""}`
             : "None this map.")))),
       h("div", { class: "grid2 kd-grid" }, statTable(g.us, true), statTable(g.them, false)),
       worst.length ? h("div", { style: { marginTop: "14px" } }, h("div", { class: "row-label" }, "Most expensive buys"),

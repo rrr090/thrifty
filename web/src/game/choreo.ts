@@ -26,8 +26,8 @@ const pickW = (w: number[], u: number) => {
 const FIVE = [0, 1, 2, 3, 4];
 
 /** Everyone in their opening spots: defenders already set up, attackers behind the barrier. */
-export function choreoInit(nav: Nav, usAttack: boolean, defT: number, site: Site): Choreo {
-  const atk = FIVE.map(() => nav.atk), def = nav.setups[defT].slice();
+export function choreoInit(nav: Nav, usAttack: boolean, defT: number, site: Site, defJobs: number[]): Choreo {
+  const atk = FIVE.map(() => nav.atk), def = FIVE.map((p) => nav.setups[defT][defJobs.indexOf(p)]);
   return {
     us: usAttack ? atk : def, them: usAttack ? def : atk,
     usAlive: FIVE.map(() => true), themAlive: FIVE.map(() => true),
@@ -50,9 +50,10 @@ export function walkIn(nav: Nav, start: { us: string[]; them: string[] }, usAtta
 
 export interface Duel { us: number; them: number; usWins: boolean; pUs: number }
 /** Attackers move up to where the call is made. If the teams meet on the way, there may be a first duel. */
-export function choreoOpening(c: Choreo, nav: Nav, atkT: number, rng: () => number, chance: number, usPow: number[], thPow: number[], usW: number[], thW: number[]): { beats: Beat[]; duel: Duel | null } {
+export function choreoOpening(c: Choreo, nav: Nav, atkT: number, jobs: number[], rng: () => number, chance: number, usPow: number[], thPow: number[], usW: number[], thW: number[]): { beats: Beat[]; duel: Duel | null } {
   const atk = c.usAttack ? c.us : c.them, def = c.usAttack ? c.them : c.us;
-  const routes = showSpots(nav, atkT, c.site).map((z) => path(nav, nav.atk, z));
+  const spots = showSpots(nav, atkT, c.site);
+  const routes = FIVE.map((p) => path(nav, nav.atk, spots[jobs.indexOf(p)]));
   const steps = Math.max(...routes.map((r) => r.length));
   const beats: Beat[] = [];
   let duel: Duel | null = null, tried = false, dead = -1;
@@ -64,7 +65,8 @@ export function choreoOpening(c: Choreo, nav: Nav, atkT: number, rng: () => numb
       if (pairs.length) {
         tried = true;
         if (rng() < chance) {
-          const [a, d] = pairs[Math.floor(rng() * pairs.length)];
+          // Whoever goes first in usually takes it.
+          const [a, d] = pairs[pickW(pairs.map(([x]) => (x === jobs[0] ? 5 : 1)), rng())];
           const [us, them] = c.usAttack ? [a, d] : [d, a];
           const pUs = usPow[us] / (usPow[us] + thPow[them]);
           const usWins = rng() < pUs;
@@ -96,6 +98,8 @@ export interface SegmentIn {
   usPow: number[]; thPow: number[]; usW: number[]; thW: number[];
   plant: boolean;      // the spike must go down in this segment
   converge: boolean;   // late-round: everyone heads for the site
+  wait?: "us" | "them";  // survivors of this side stay off the site until their captain decides
+  flee?: "us" | "them";  // this side runs for it, and the other side hunts whoever gets caught
 }
 
 /** Play from the current state until the dead are dead (and the spike is down, if it has to be). */
@@ -113,7 +117,7 @@ export function choreoRun(c: Choreo, nav: Nav, rng: () => number, s: SegmentIn):
 
   for (let guard = 0; guard < 140; guard++) {
     const pu = pending("us"), pt = pending("them");
-    if (!pu.length && !pt.length && !needPlant) break;
+    if (!pu.length && !pt.length && !needPlant && !(s.flee && guard < 3)) break;
     c.beat++;
     const ev: Ev[] = [];
     const busy = { us: new Set<number>(), them: new Set<number>() };
@@ -165,6 +169,22 @@ export function choreoRun(c: Choreo, nav: Nav, rng: () => number, s: SegmentIn):
       const ps = pos(side), r = c.routes[side];
       for (let i = 0; i < 5; i++) {
         if (!alive(side)[i] || busy[side].has(i)) continue;
+        if (s.flee && guard < 60) {
+          const foe = side === "us" ? "them" : "us";
+          if (side === s.flee) {
+            // Run to the neighbouring zone furthest from anyone hunting; the ones who get caught are pinned.
+            const gap = (z: string) => Math.min(9, ...FIVE.filter((j) => alive(foe)[j]).map((j) => hops(nav, z, pos(foe)[j])));
+            if (to(side)[i]) ps[i] = nav.adj[ps[i]].reduce((best, z) => (gap(z) > gap(best) ? z : best), ps[i]);
+          } else {
+            const prey = pending(foe).map((j) => path(nav, ps[i], pos(foe)[j])).sort((a, b) => a.length - b.length)[0];
+            if (prey?.length) ps[i] = prey[0];
+          }
+          continue;
+        }
+        if (side === s.wait && to(side)[i] && c.beat <= 20) {
+          const next = path(nav, ps[i], target)[0];
+          if (!next || zone.includes(next)) continue;
+        }
         if (!isAtk && !c.alert) {
           // Following the call: hold, or go to the site it named (and drift back if nothing comes).
           const step = path(nav, ps[i], defenderAt(nav, c.from[i], c.lean, c.beat))[0];

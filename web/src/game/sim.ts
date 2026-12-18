@@ -10,8 +10,9 @@ import { ROLE_ULT, type Passive, type Role } from "./roles";
 import { choreoCall, choreoInit, choreoOpening, choreoRun, type Beat, type Choreo, type Duel } from "./choreo";
 import {
   aimedAt, callMix, callValues, habitOf, LEANS, midEdge, midModel, other, punish, SITES, spotted,
-  type Habit, type Lean, type MidModel, type Site,
+  comeback, escapeChance, type Comeback, type Habit, type Lean, type MidModel, type Site,
 } from "./mid";
+import { autoJobs, slotsOf, validJobs, type Person } from "./jobs";
 import { navOf } from "./nav";
 import { MAP, MAPS, SCRIMS, type Pro, type Team } from "./world";
 
@@ -346,10 +347,11 @@ export type Ev =
   | { t: "revive"; us: boolean; who: number; by: number }
   | { t: "end"; kind: "boom" | "defuse" | "elim" | "time" | "saved"; us: boolean };
 
-export interface Orders { tactic: number; ults: number[] }
+export interface Orders { tactic: number; ults: number[]; aim: Site; jobs: number[] }
 export type MidCall = Site | Lean;
-export interface Call { alive: number; vs: number; r: number; usAttack: boolean; planted: boolean; clutch: boolean }
-export interface AiCall { alive: number; vs: number; r: number; tried: boolean; won: boolean }
+/** `out` is each survivor's chance to get away if you save (by player; 0 for the dead). */
+export interface Call extends Comeback { alive: number; vs: number; usAttack: boolean; planted: boolean; clutch: boolean; out: number[] }
+export interface AiCall { alive: number; vs: number; r: number; tried: boolean; won: boolean; caught: number }
 /** The round up to the mid-round call: buys and plans are locked, both teams have moved out. */
 export interface Opening {
   round: number; usAttack: boolean; phase: Phase;
@@ -359,6 +361,7 @@ export interface Opening {
   aim: Site;            // where the attackers' plan points (a slow default has no real aim: see aimedAt)
   gearOdds: number;     // our chance from gear, aim and momentum, before anyone moves
   duel: Duel | null;    // first blood on the way out
+  jobs: { us: number[]; them: number[] }; // slot -> player
   seen: number[];       // enemies our players can spot when the call comes
   recon: boolean;       // Full recon: we see all of them
   options: MidCall[];
@@ -386,7 +389,7 @@ export interface RoundLog {
   ultsUs: number[]; ultsThem: number[];
   pWin: number; won: boolean; score: [number, number];
   chanceBefore: number | null; grade: ReturnType<typeof grade>;
-  call: null | "retake-won" | "retake-lost" | "saved";
+  call: null | "retake-won" | "retake-lost" | "saved" | "caught";
   aiCall: AiCall | null;
   usAlive: number; themAlive: number; planted: boolean;
   money: Money[]; themBankAfter: number; drops: Drop[]; hotheads: number[];
@@ -401,16 +404,12 @@ const count = (xs: boolean[]) => xs.filter(Boolean).length;
 const logit = (p: number) => Math.log(p / (1 - p));
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 
-export function retakeChance(alive: number, vs: number, clutch: boolean): number {
-  if (vs <= 0) return 1;
-  return clamp(0.5 * alive / (alive + vs) * (clutch ? 1.4 : 1), 0.04, 0.6);
-}
 export const AI_RETAKE = 0.22; // the enemy goes for it at this chance or better
 export const teamBuyName = (i: number) => ["Save", "Light buy", "Force buy", "Full buy"][i];
 
 /** Pick who is alive: better-equipped, better-aiming players are a bit more likely to make it. */
-function pickAlive(players: Player[], plan: Plan, up: boolean[], n: number, rng: () => number): boolean[] {
-  const w = players.map((p, i) => 0.6 + (kitValue(p, plan.kits[i]) / 5000) * playerMult(p, plan.kits[i]));
+function pickAlive(players: Player[], plan: Plan, up: boolean[], luck: number[], n: number, rng: () => number): boolean[] {
+  const w = players.map((p, i) => (0.6 + (kitValue(p, plan.kits[i]) / 5000) * playerMult(p, plan.kits[i])) * luck[i]);
   players.forEach((_, i) => { if (!up[i]) w[i] = 0; });
   const alive = new Array(players.length).fill(false);
   for (let k = 0; k < Math.min(n, count(up)); k++) {
@@ -430,6 +429,18 @@ function trim(alive: boolean[], keep: number): boolean[] {
 
 /** How often the teams fight when they meet on the way out, and what first blood is worth (log-odds between winning and losing it). */
 const DUEL = { chance: 0.6, worth: 0.9 };
+
+/** How often a round that goes badly still leaves someone with a decision to make. */
+const STRAGGLER = 0.25;
+
+const people = (ps: Player[], kits: Kit[]): Person[] => ps.map((p, i) => ({
+  role: p.role, passive: p.passive, weapon: heldWeapon(p, kits[i]), power: kitValue(p, kits[i]) * playerMult(p, kits[i]),
+}));
+/** Who the assistant coach would put where. */
+export function defaultJobs(g: Game, us: boolean, kits: Kit[], tactic: number, aim: Site): number[] {
+  const attack = us === usAttacking(g);
+  return autoJobs(slotsOf(mapModel(g.map).nav, attack, tactic, aim), people(us ? g.us : g.them, kits));
+}
 
 /** The enemy captain's mid-round call: the solved mix from what they can see, unless they've read your habits. */
 function enemyCall(g: Game, mm: MidModel, op: { usAttack: boolean; usTactic: number; themTactic: number; aim: Site }, recon: boolean): MidCall {
@@ -528,16 +539,22 @@ export function openRound(g: Game, engine: Engine, b: Briefing, kitsIn: Kit[], o
   const pow = (ps: Player[], pl: Plan, ults: number[], attack: boolean) =>
     ps.map((p, i) => kitValue(p, pl.kits[i]) * playerMult(p, pl.kits[i], { attack, ph, ult: ults.includes(i) }) + 400);
   const usPow = pow(g.us, plan, ultsUs, usAttack), thPow = pow(g.them, themPlan, ultsThem, !usAttack);
+  const duelPow = (ps: Player[], w: number[]) => w.map((x, i) => x * (ps[i].passive === "entry" ? 1.2 : ps[i].passive === "hothead" ? 1.1 : 1));
   const usW = g.us.map((p, i) => heldWeapon(p, plan.kits[i])), thW = g.them.map((p, i) => heldWeapon(p, themPlan.kits[i]));
   // Both teams move out along the map's corridors.
   const nav = navOf(MAP[g.map] ?? MAPS[0]);
-  const aim: Site = atkT === 0 ? "A" : atkT === 1 ? "B" : rng() < 0.5 ? "A" : "B";
-  const choreo = choreoInit(nav, usAttack, defT, aim);
+  const coin: Site = rng() < 0.5 ? "A" : "B";
+  const aim: Site = atkT === 0 ? "A" : atkT === 1 ? "B" : (usAttack && orders?.aim) || coin;
+  const jobs = {
+    us: validJobs(orders?.jobs) ? orders.jobs : defaultJobs(g, true, kits, usTactic, aim),
+    them: defaultJobs(g, false, themPlan.kits, themTactic, aim),
+  };
+  const choreo = choreoInit(nav, usAttack, defT, aim, usAttack ? jobs.them : jobs.us);
   const start = { us: choreo.us.slice(), them: choreo.them.slice() };
-  const { beats: opening, duel } = choreoOpening(choreo, nav, atkT, rng, DUEL.chance, usPow, thPow, usW, thW);
+  const { beats: opening, duel } = choreoOpening(choreo, nav, atkT, usAttack ? jobs.us : jobs.them, rng, DUEL.chance, duelPow(g.us, usPow), duelPow(g.them, thPow), usW, thW);
   return {
     round: g.round, usAttack, phase: ph, plan, hotheads, themCall, themPlan, usTactic, themTactic, ultsUs, ultsThem,
-    aim, gearOdds, duel, recon: has(g.us, ultsUs, "reveal"),
+    aim, gearOdds, duel, jobs, recon: has(g.us, ultsUs, "reveal"),
     seen: spotted(nav, choreo.us.filter((_, i) => choreo.usAlive[i]), choreo.them).filter((i) => choreo.themAlive[i]),
     options: usAttack ? SITES : LEANS,
     start, opening, choreo, usPow, thPow, usW, thW,
@@ -560,7 +577,26 @@ export function resolveCall(g: Game, engine: Engine, op: Opening, usMid: MidCall
   const site = (usAttack ? usMid : themMid) as Site, lean = (usAttack ? themMid : usMid) as Lean;
   const up = (zs: string[], alive: boolean[]) => zs.filter((_, i) => alive[i]);
   const ours = up(choreo.us, choreo.usAlive), theirs = up(choreo.them, choreo.themAlive);
-  const hit = midEdge(mm, usAttack ? ours : theirs, usAttack ? theirs : ours, site, lean, atkT === 3);
+  const slots = { us: slotsOf(nav, usAttack, op.usTactic, op.aim), them: slotsOf(nav, !usAttack, op.themTactic, op.aim) };
+  const slotOf = (us: boolean, i: number) => (us ? slots.us : slots.them)[(us ? op.jobs.us : op.jobs.them).indexOf(i)];
+  // A strong player counts for more wherever they are, and a Site Anchor is worth more alone on a site.
+  const quality = (us: boolean) => {
+    const pw = us ? op.usPow : op.thPow, ps = us ? g.us : g.them, mean = pw.reduce((a, x) => a + x, 0) / pw.length;
+    return pw.map((x, i) => clamp(x / mean, 0.5, 1.6) * (slotOf(us, i).solo && ps[i].passive === "anchor" ? 1.35 : 1));
+  };
+  const qUs = quality(true).filter((_, i) => choreo.usAlive[i]), qThem = quality(false).filter((_, i) => choreo.themAlive[i]);
+  const hit = midEdge(mm, usAttack ? ours : theirs, usAttack ? theirs : ours, site, lean, atkT === 3,
+    { atk: usAttack ? qUs : qThem, def: usAttack ? qThem : qUs });
+  // Who tends to live: not the first one in, more the last man and anyone who got there late.
+  const luck = (us: boolean) => {
+    const late = us === usAttack ? hit.atkLate : hit.defLate, alive = us ? choreo.usAlive : choreo.themAlive;
+    let k = 0;
+    return alive.map((a, i) => {
+      if (!a) return 0;
+      const sl = slotOf(us, i);
+      return (sl.first ? 0.6 : sl.last ? 1.7 : 1) * (1 + 0.5 * Math.min(4, late[k++]));
+    });
+  };
   let swingAtk = hit.edge;
   if (atkT === 3 && (usAttack ? g.us : g.them).some((p) => p.passive === "slow")) swingAtk += 0.15;
   let swing = usAttack ? swingAtk : -swingAtk; // our side's edge
@@ -584,10 +620,12 @@ export function resolveCall(g: Game, engine: Engine, op: Opening, usMid: MidCall
   const pool = op.phase === "pistol" ? m.pistol_scen[wAtt] : m.scen[wAtt][engine.tier(Lw)][engine.tier(Ll)];
   const sc = pool[Math.floor(rng() * pool.length)];
   const winAlive = clamp(5 - sround(sc[1], rng), 1, 5);
-  const loseAlive = clamp(sround(sc[3], rng), 0, 4);
+  let loseAlive = clamp(sround(sc[3], rng), 0, 4);
+  // Some lost rounds still leave one or two players with a choice: go for it, or run.
+  if (loseAlive === 0 && rng() < STRAGGLER) loseAlive = rng() < 0.65 ? 1 : 2;
   let planted = rng() < sc[2];
-  let usAlive = pickAlive(g.us, plan, choreo.usAlive, won ? winAlive : loseAlive, rng);
-  let themAlive = pickAlive(g.them, themPlan, choreo.themAlive, won ? loseAlive : winAlive, rng);
+  let usAlive = pickAlive(g.us, plan, choreo.usAlive, luck(true), won ? winAlive : loseAlive, rng);
+  let themAlive = pickAlive(g.them, themPlan, choreo.themAlive, luck(false), won ? loseAlive : winAlive, rng);
   // Attackers only win with defenders still standing if the spike went down.
   if (won === usAttack && count(usAttack ? themAlive : usAlive) > 0) planted = true;
 
@@ -606,7 +644,7 @@ export function resolveCall(g: Game, engine: Engine, op: Opening, usMid: MidCall
   else usAlive = revive(usAlive, g.us, ultsUs, true);
 
   choreoCall(choreo, nav, site, lean);
-  const beats = choreoRun(choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow: op.usPow, thPow: op.thPow, usW: op.usW, thW: op.thW, plant: planted, converge: false });
+  const beats = choreoRun(choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow: op.usPow, thPow: op.thPow, usW: op.usW, thW: op.thW, plant: planted, converge: false, wait: won ? "them" : "us" });
   if (revives.length) beats.push({ us: choreo.us.slice(), them: choreo.them.slice(), ev: revives });
 
   const pd: Pending = {
@@ -616,19 +654,28 @@ export function resolveCall(g: Game, engine: Engine, op: Opening, usMid: MidCall
     aiCall: null, call: null, events: [...op.opening, ...beats].flatMap((x) => x.ev), beats,
   };
   const nu = count(usAlive), nt = count(themAlive);
+  const late = (us: boolean) => {
+    const [a, b] = us ? [usAlive, themAlive] : [themAlive, usAlive], ps = us ? g.us : g.them;
+    const [pa, pb] = us ? [choreo.us, choreo.them] : [choreo.them, choreo.us], [wa, wb] = us ? [op.usPow, op.thPow] : [op.thPow, op.usPow];
+    const foes = pb.filter((_, i) => b[i]);
+    const clutch = ps.some((p, i) => a[i] && p.passive === "clutch");
+    const c = comeback(nav, {
+      mine: pa.filter((_, i) => a[i]), theirs: foes, myPow: wa.filter((_, i) => a[i]), theirPow: wb.filter((_, i) => b[i]),
+      site, attack: us === usAttack, planted, clutch,
+    });
+    return { ...c, clutch, out: pa.map((z, i) => (a[i] ? escapeChance(nav, z, foes) : 0)) };
+  };
   if (won && nt > 0) {
-    // The enemy's own late call.
-    const clutch = g.them.some((p, i) => themAlive[i] && p.passive === "clutch");
-    const r = clamp(retakeChance(nt, nu, clutch) + (ultsThem.some((i) => ROLE_ULT[g.them[i].role].kind === "revive") ? 0.15 : 0), 0, 0.75);
-    const tried = r >= AI_RETAKE;
+    // The enemy's own late call: go when the odds are decent, or when running is hopeless anyway.
+    const { r, out } = late(false);
+    const stay = out.reduce((x, y) => x + y, 0) / nt;
+    const tried = r >= AI_RETAKE - 0.15 * (1 - stay);
     const ok = tried && rng() < r;
-    pd.aiCall = { alive: nt, vs: nu, r, tried, won: ok };
     if (ok) { won = false; pd.won = false; pd.usAlive = usAlive.map(() => false); pd.themAlive = trim(themAlive, 1 + Math.floor(rng() * nt)); }
-    else if (tried) pd.themAlive = themAlive.map(() => false);
+    else pd.themAlive = tried ? themAlive.map(() => false) : themAlive.map((x, i) => x && rng() < out[i]);
+    pd.aiCall = { alive: nt, vs: nu, r, tried, won: ok, caught: tried ? 0 : nt - count(pd.themAlive) };
   } else if (!won && nu > 0) {
-    const clutch = g.us.some((p, i) => usAlive[i] && p.passive === "clutch");
-    const r = clamp(retakeChance(nu, nt, clutch) + (ultsUs.some((i) => ROLE_ULT[g.us[i].role].kind === "revive") ? 0.15 : 0), 0, 0.75);
-    pd.call = { alive: nu, vs: nt, r, usAttack, planted, clutch };
+    pd.call = { ...late(true), alive: nu, vs: nt, usAttack, planted };
   }
   return pd;
 }
@@ -683,10 +730,15 @@ export function finishRound(g: Game, _engine: Engine, pd: Pending, decision: "re
       call = "retake-lost";
       usAlive = usAlive.map(() => false);
     }
-  } else if (pd.call) call = "saved";
+  } else if (pd.call) {
+    const out = pd.call.out;
+    usAlive = usAlive.map((x, i) => x && rng() < out[i]);
+    call = usAlive.some(Boolean) ? "saved" : "caught";
+  }
 
   const nav = navOf(MAP[g.map] ?? MAPS[0]);
-  const post = choreoRun(pd.choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow: pd.usPow, thPow: pd.thPow, usW: pd.usW, thW: pd.thW, plant: false, converge: true });
+  const post = choreoRun(pd.choreo, nav, rng, { usTo: usAlive, thTo: themAlive, usPow: pd.usPow, thPow: pd.thPow, usW: pd.usW, thW: pd.thW, plant: false, converge: true,
+    flee: pd.call && decision !== "retake" ? "us" : pd.aiCall && !pd.aiCall.tried ? "them" : undefined });
   const events = [...pd.events, ...post.flatMap((x) => x.ev)];
   const atkWon = won === pd.usAttack;
   const loserAlive = count(won ? themAlive : usAlive);

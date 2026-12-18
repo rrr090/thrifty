@@ -38,12 +38,14 @@ export function defenderAt(nav: Nav, from: string, lean: Lean, t: number): strin
   return out[Math.max(0, reached - (t - PATIENCE))];
 }
 
-export interface Arrival { raw: number; home: number; late: number; atkTime: number; pincer: boolean }
+export interface Arrival { raw: number; home: number; late: number; atkTime: number; pincer: boolean; atkLate: number[]; defLate: number[] }
+/** How much each living player counts for, 1 being the average of their team. */
+export interface Quality { atk: number[]; def: number[] }
 /** Who makes it: attackers (living, at `atk`) hit `site` while defenders (living, at `def`) made the call `lean`. */
-export function arrivals(nav: Nav, atk: string[], def: string[], site: Site, lean: Lean, slow = false): Arrival {
+export function arrivals(nav: Nav, atk: string[], def: string[], site: Site, lean: Lean, slow = false, q?: Quality): Arrival {
   const target = nav.site[site];
-  const arr = atk.map((z) => hops(nav, z, target)).sort((a, b) => a - b);
-  const tA = arr[Math.min(2, arr.length - 1)] ?? 0; // the hit lands when the third attacker is there
+  const aArr = atk.map((z) => hops(nav, z, target));
+  const tA = aArr.slice().sort((a, b) => a - b)[Math.min(2, atk.length - 1)] ?? 0; // the hit lands when the third attacker is there
   // Until someone steps on site, defenders only follow their captain's call.
   const seenAt = Math.min(...atk.map((z) => Math.min(...nav.siteZone[site].map((s) => hops(nav, z, s)))));
   const knows = seenAt + (lean === "hold" ? REACT.hold : REACT.wrong);
@@ -52,10 +54,11 @@ export function arrivals(nav: Nav, atk: string[], def: string[], site: Site, lea
   const set = lean === "hold" ? def.filter((z) => nav.siteZone[site].includes(z)).length : 0;
   const doors = new Set(atk.map((z) => { const p = path(nav, z, target); return p.length > 1 ? p[p.length - 2] : p.length ? z : target; }));
   const pincer = doors.size > 1;
-  const sum = (xs: number[]) => xs.reduce((s, x) => s + weight(x - tA), 0);
+  const sum = (xs: number[], w?: number[]) => xs.reduce((s, x, i) => s + weight(x - tA) * (w?.[i] ?? 1), 0);
   return {
-    raw: sum(arr) - sum(dArr) - TUNE.set * set - TUNE.clock * tA + (pincer ? TUNE.pincer : 0) + (slow ? nav.patience : 0),
+    raw: sum(aArr, q?.atk) - sum(dArr, q?.def) - TUNE.set * set - TUNE.clock * tA + (pincer ? TUNE.pincer : 0) + (slow ? nav.patience : 0),
     home: dArr.filter((x) => x <= tA).length, late: dArr.filter((x) => x > tA).length, atkTime: tA, pincer,
+    atkLate: aArr.map((x) => Math.max(0, x - tA)), defLate: dArr.map((x) => Math.max(0, x - tA)),
   };
 }
 
@@ -126,8 +129,8 @@ function solve(nav: Nav): MidModel {
 }
 
 /** The attackers' edge in log-odds. */
-export function midEdge(mm: MidModel, atk: string[], def: string[], site: Site, lean: Lean, slow = false): Arrival & { edge: number } {
-  const a = arrivals(mm.nav, atk, def, site, lean, slow);
+export function midEdge(mm: MidModel, atk: string[], def: string[], site: Site, lean: Lean, slow = false, q?: Quality): Arrival & { edge: number } {
+  const a = arrivals(mm.nav, atk, def, site, lean, slow, q);
   return { ...a, edge: Math.max(-TUNE.cap, Math.min(TUNE.cap, TUNE.perMan * a.raw - mm.center)) };
 }
 
@@ -162,4 +165,27 @@ export function habitOf(attack: boolean, aim: Site | null, call: Site | Lean): H
 /** The answer to a habit, given where the attack is pointed. */
 export function punish(h: Habit, aim: Site): Site {
   return h === "switch" || h === "toward" ? other(aim) : aim;
+}
+
+// ---------- the late call ----------
+
+/** Chance to get away, by how many corridors off the nearest enemy is. */
+export const ESCAPE = [0.5, 0.7, 0.9, 1];
+export const escapeChance = (nav: Nav, from: string, enemies: string[]) =>
+  (enemies.length ? ESCAPE[Math.min(ESCAPE.length - 1, Math.min(...enemies.map((z) => hops(nav, from, z))))] : 1);
+
+export interface Comeback { r: number; away: number; doors: number; guns: number }
+/** The odds of turning a lost round: numbers, guns, how far the survivors are, and how many ways in they have. */
+export function comeback(nav: Nav, o: { mine: string[]; theirs: string[]; myPow: number[]; theirPow: number[]; site: Site; attack: boolean; planted: boolean; clutch: boolean }): Comeback {
+  const n = o.mine.length, target = nav.site[o.site];
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
+  const away = mean(o.mine.map((z) => hops(nav, z, target)));
+  const doors = new Set(o.mine.map((z) => { const p = path(nav, z, target); return p.length > 1 ? p[p.length - 2] : z; })).size;
+  const guns = Math.max(0.6, Math.min(1.4, Math.sqrt(mean(o.myPow) / Math.max(1, mean(o.theirPow)))));
+  let r = 0.55 * n / (n + o.theirs.length) * guns;
+  if (o.planted && !o.attack) r *= Math.max(0.55, 1.15 - 0.12 * away); // the spike is ticking
+  if (o.planted && o.attack) r *= away <= 1 ? 1.25 : 0.8;              // they have to come to you
+  if (n > 1 && doors > 1) r *= 1.25;
+  if (o.clutch) r *= 1.4;
+  return { r: Math.max(0.03, Math.min(0.65, r)), away, doors, guns };
 }
