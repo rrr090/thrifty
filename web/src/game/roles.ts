@@ -1,4 +1,5 @@
 // Roles, role abilities, traits, and the player tokens drawn for them (team colour + role icon).
+import { inkOn } from "../ui";
 
 export type Role = "Duelist" | "Initiator" | "Controller" | "Sentinel";
 export const ROLES: Role[] = ["Duelist", "Initiator", "Controller", "Sentinel"];
@@ -43,21 +44,13 @@ export const PASSIVES: Record<Passive, { label: string; text: string; why: strin
   slow: { label: "Patient", text: "Slow default plans get an extra edge on attack.", why: "" },
 };
 
-export const ROLE_COLOR: Record<Role, string> = { Duelist: "#ff8a5c", Initiator: "#6fd3a8", Controller: "#a993ff", Sentinel: "#6aabf1" };
+export const ROLE_COLOR: Record<Role, string> = { Duelist: "#b4431a", Initiator: "#00713d", Controller: "#6b3fc4", Sentinel: "#1556c8" };
 
-function shade(hex: string, f: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f))));
-  return `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-}
-
-let uid = 0;
-/** A round token: team colour, role icon. 100x100. */
+/** A player token, drawn like the sticker on a piece of fruit: team colour, a printed ring, the role icon. 100x100. */
 export function avatarSvg(role: Role, color: string): string {
-  const id = `av${uid++}`;
+  const ink = inkOn(color);
   return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <defs><radialGradient id="${id}" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="${shade(color, 0.1)}"/><stop offset="1" stop-color="${shade(color, -0.55)}"/></radialGradient></defs>
-    <circle cx="50" cy="50" r="50" fill="url(#${id})"/>
-    <g transform="translate(22 22) scale(3.5)" color="#fff">${ROLE_ICON[role]}</g>
+    <circle cx="50" cy="50" r="50" fill="${color}"/><circle cx="50" cy="50" r="41" fill="none" stroke="${ink}" stroke-width="3" opacity=".55"/>
+    <g transform="translate(23 23) scale(3.4)" color="${ink}">${ROLE_ICON[role]}</g>
   </svg>`;
 }

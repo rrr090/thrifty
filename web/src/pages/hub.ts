@@ -1,14 +1,32 @@
 // The game's front pages: title screen, Champions run, league, roles, how to play.
 import { ABILITY, abilityIcon, KEPT_VALUE, ROLE_ABILITY } from "../game/abilities";
 import { mapCard, opponentCard, proCard, teamBadge, teamPicker, token } from "../game/cards";
-import { mapSvg } from "../game/mapview";
+import { mapSvg, weaponSvg } from "../game/mapview";
 import { guideDone } from "../game/guide";
 import { PASSIVES, ROLE_ULT, ROLES, ULT_TEXT } from "../game/roles";
 import { loadLeague } from "../game/league";
 import { dailyNumber, dailySetup, loadMatch, loadProgress, resetProgress, rosterOf, STAGES, today } from "../game/progress";
-import { mapModel } from "../game/sim";
-import { ATK_TACTICS, DEF_TACTICS, MAP, MAPS } from "../game/world";
-import { h, link } from "../ui";
+import { mapModel, WEAPONS } from "../game/sim";
+import { ATK_TACTICS, DEF_TACTICS, MAP, MAPS, type Team } from "../game/world";
+import { h, inkOn, link, price } from "../ui";
+
+/** What the leaflet says about each gun, dearest first. */
+const OFFERS: [number, string][] = [
+  [4, "One per team, please."],
+  [3, "The one everybody wants."],
+  [2, "Nearly a rifle. Nearly half the price."],
+  [1, "For when the money's gone."],
+];
+
+/** The Champions run as a loyalty card: one stamp per team beaten. */
+function stampCard(opponents: (Team | undefined)[], stage: number): HTMLElement {
+  return h("div", { class: "stamps", role: "img", "aria-label": `${Math.min(stage, 6)} of 6 matches won` },
+    ...Array.from({ length: 6 }, (_, i) => {
+      const t = opponents[i];
+      const cls = i < stage ? " done" : t && i === stage ? " now" : "";
+      return h("span", { class: `stamp${cls}`, title: t ? `${STAGES[i]}: ${t.name}` : STAGES[i], style: t ? { "--hc": t.color, "--hi": inkOn(t.color) } : {} }, t?.tag ?? String(i + 1));
+    }));
+}
 
 export async function hubPage(main: HTMLElement) {
   const league = await loadLeague();
@@ -25,37 +43,35 @@ export async function hubPage(main: HTMLElement) {
   const fresh = !guideDone() && !run && !saved && !prog.record.w && !prog.record.l;
 
   main.append(
-    h("section", { class: "title" },
-      h("div", { class: "title-map", html: mapSvg(MAP.kiln) }),
-      h("div", { class: "title-copy" },
-        h("div", { class: "kicker" }, "A tactical captain game · VCT 2026 rosters"),
-        h("h1", { class: "title-h" }, "You call the shots."),
-        h("p", { class: "big-line" }, `Take any of ${league.teams.length} real VCT 2026 teams through a full map. Every round you decide who buys what, which site to hit, when to pop ults, and whether to throw it all into a retake. Players are rated from their real 2026 stats, and the other captain buys like a solved game built from thousands of pro rounds.`),
+    h("section", { class: "leaflet" },
+      h("div", { class: "lf-lead" },
+        h("h1", { class: "title-h" }, "Win more.", h("br"), "Spend less."),
+        h("p", { class: "big-line" }, `Captain any of ${league.teams.length} real VCT 2026 teams. Every round you decide what to buy, where to hit, and when to cut your losses and keep the guns.`),
         h("div", { class: "cta" },
           saved ? link("#/match/continue", `Continue: ${saved.g.score[0]}–${saved.g.score[1]} vs ${saved.g.team.name}`, "btn") : null,
           fresh ? link("#/match/learn", "Play your first match", "btn") : null,
-          link("#/match/circuit", next ? `Champions run: ${STAGES[run!.stage]}` : "Start a Champions run", saved || fresh ? "btn ghost" : "btn"),
-          link("#/match/quick", "Quick map", "btn ghost")),
-        fresh ? h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "New here? The first match teaches you one thing per round.") : null)),
+          link("#/match/circuit", next ? `Champions run: ${STAGES[run!.stage]}` : "Start a Champions run", saved || fresh ? "btn ghost" : "btn")),
+        fresh ? h("p", { class: "small", style: { margin: "12px 0 0" } }, "New here? The first match teaches you one thing per round.") : null),
+      h("div", { class: "lf-shelf" }, ...OFFERS.map(([w, line]) => h("div", { class: "offer" },
+        h("div", { class: "offer-art", html: weaponSvg(w) }),
+        h("div", { class: "offer-tag" }, h("div", {}, h("b", {}, WEAPONS[w].name), h("span", {}, line)), price(WEAPONS[w].value)))))),
     h("div", { class: "modes" },
-      h("a", { class: "mode", href: run && !next ? "#/circuit" : "#/match/circuit" },
-        h("div", { class: "mode-k" }, "Champions run"),
-        h("h3", {}, runTeam ? (next ? `${runTeam.tag}: next up ${next.name}` : `${runTeam.name}: champions!`) : "Pick a team, win it all"),
-        h("p", {}, "Six matches against stronger and stronger teams. Beat a team and you can sign one of their players."),
-        run ? h("div", { class: "ladder-mini" }, ...run.opponents.map((id, i) => {
-          const t = league.byId[id];
-          return h("span", { class: `lm${i < run.stage ? " done" : i === run.stage ? " now" : ""}`, title: `${STAGES[i]}: ${t?.name}`, style: { background: i <= run.stage ? t?.color : undefined } }, t?.tag ?? "?");
-        })) : null),
-      h("a", { class: "mode", href: "#/match/daily" },
-        h("div", { class: "mode-k" }, `Daily #${dailyNumber(date)}`),
-        h("h3", {}, doneToday ? `Today: ${doneToday.score[0]}–${doneToday.score[1]}` : `${daily.us.tag} vs ${daily.team.tag}`),
-        h("p", {}, `Everyone gets the same teams and seed. Today: ${daily.us.name} vs ${daily.team.name} on ${MAP[daily.map].name}.`),
-        h("div", { class: "mini-faces" }, ...daily.players.map((p) => token(p.role, daily.us.color, "face sm", p.name)))),
-      h("a", { class: "mode", href: "#/match/quick" },
-        h("div", { class: "mode-k" }, "Quick map"),
-        h("h3", {}, "Any two teams"),
-        h("p", {}, "Pick your team, your opponent and the map. LOUD vs Paper Rex on Citadel? Go."),
-        h("div", { class: "small muted" }, `Record: ${prog.record.w} W · ${prog.record.l} L`))),
+      h("a", { class: "mode m-run", href: run && !next ? "#/circuit" : "#/match/circuit" },
+        h("h3", {}, "Champions run"),
+        h("p", {}, runTeam ? (next ? `${runTeam.name}, next up ${next.name}.` : `${runTeam.name}: champions!`) : "Beat six teams, each stronger than the last. Sign a player from every one you beat."),
+        stampCard(run ? run.opponents.map((id) => league.byId[id]) : [], run?.stage ?? 0),
+        h("span", { class: "mode-go" }, run ? "Carry on" : "Pick a team")),
+      h("a", { class: "mode m-daily", href: "#/match/daily" },
+        h("span", { class: "burst", "aria-hidden": "true" }, h("span", {}, "Today", h("br"), "only")),
+        h("h3", {}, `Daily map #${dailyNumber(date)}`),
+        h("p", {}, `${daily.us.name} vs ${daily.team.name} on ${MAP[daily.map].name}. Same teams and luck for everyone.`),
+        h("div", { class: "mini-faces" }, ...daily.players.map((p) => token(p.role, daily.us.color, "face sm", p.name))),
+        h("span", { class: "mode-go" }, doneToday ? `You: ${doneToday.score[0]}–${doneToday.score[1]}` : "Play today's")),
+      h("a", { class: "mode m-quick", href: "#/match/quick" },
+        h("h3", {}, "Mix and match"),
+        h("p", {}, "Any two teams on any map."),
+        h("div", { class: "mq-map", html: mapSvg(MAP.lagoon) }),
+        h("span", { class: "mode-go" }, "Quick map"), prog.record.w + prog.record.l ? h("span", { class: "small muted" }, `Record: ${prog.record.w} W · ${prog.record.l} L`) : null)),
     h("section", { class: "block how3" },
       h("h2", {}, "How a round works"),
       h("div", { class: "steps" },
@@ -64,7 +80,7 @@ export async function hubPage(main: HTMLElement) {
         h("div", {}, h("b", {}, "Watch and react"), h("p", { class: "small muted" }, "Watch the round play out on the map. If it goes wrong, you decide: retake or save the guns."))),
       h("p", { class: "small muted", style: { margin: "12px 0 0" } }, link("#/match/learn", "Guided match"), " · ", link("#/rules", "Full rules"), " · ", link("#/league", "All teams and players"), " · ", link("#/roles", "Roles"))),
     h("section", { class: "block lab-teaser" },
-      h("div", {}, h("div", { class: "kicker" }, "The Lab"),
+      h("div", {}, h("h2", {}, "The Lab"),
         h("p", { style: { margin: 0 } }, "The game runs on a real model of the Valorant economy, solved from VCT pro rounds 2021–2026. Curious how pros actually buy? The Lab has the data.")),
       link("#/lab", "Open the Lab →", "btn ghost sm")),
   );
@@ -82,8 +98,10 @@ export async function circuitPage(main: HTMLElement) {
     else { resetProgress(); location.hash = "#/"; }
   });
   if (!run) {
-    main.append(h("div", { class: "kicker" }, "Champions run"), h("h1", {}, "No run going."),
-      h("p", { class: "big-line" }, "Pick any 2026 team and take them through six matches, each against a stronger team."),
+    main.append(h("div", { class: "kicker" }, "Champions run"), h("h1", {}, "Collect all six."),
+      h("p", { class: "big-line" }, "Pick any 2026 team and take them through six matches. Beat a team and you get their stamp, plus the chance to sign one of their players."),
+      h("div", { class: "block loyalty" }, h("div", { class: "ly-head" }, h("b", {}, "Champions card"), h("span", {}, "0 of 6")), stampCard([], 0),
+        h("div", { class: "ly-foot" }, ...STAGES.map((x) => h("span", {}, x)))),
       h("div", { class: "cta" }, link("#/match/circuit", "Start a run", "btn"), reset),
       prog.titles.length ? h("p", { class: "small muted" }, `Titles: ${prog.titles.map((id) => league.byId[id]?.name ?? id).join(", ")}`) : "");
     return;
@@ -93,6 +111,8 @@ export async function circuitPage(main: HTMLElement) {
   main.append(
     h("div", { class: "kicker" }, "Champions run"),
     h("h1", { class: "vs-title" }, teamBadge(mine, true), ` ${champion ? `${mine.name}: champions.` : mine.name}`),
+    h("div", { class: "block loyalty" }, h("div", { class: "ly-head" }, h("b", {}, "Champions card"), h("span", {}, `${run.stage} of 6`)), stampCard(run.opponents.map((id) => league.byId[id]), run.stage),
+      h("div", { class: "ly-foot" }, ...STAGES.map((x) => h("span", {}, x)))),
     h("div", { class: "block" }, h("div", { class: "row-label" }, "Your five"),
       h("div", { class: "squad-row" }, ...rosterOf(league, run).map((p) => proCard(p, { color: mine.color, compact: true, note: p.team !== mine.name ? `Signed from ${p.team}` : undefined })))),
     h("div", { class: "ladder" }, ...run.opponents.map((id, i) => {
@@ -146,7 +166,7 @@ export function rolesPage(main: HTMLElement) {
     h("p", { class: "big-line" }, "Every player's role comes from the agents they played most in 2026. Each role has one big play that charges with kills, deaths and plants; you choose when to use it in the buy phase."),
     h("div", { class: "role-grid" }, ...ROLES.map((r) => {
       const u = ROLE_ULT[r];
-      return h("div", { class: "block role-card" }, token(r, "#3b4252", "face xl"),
+      return h("div", { class: "block role-card" }, token(r, "#00713d", "face xl"),
         h("div", {}, h("h2", {}, r), h("div", { class: "chip ult" }, `${u.name} · ${u.cost} points`), h("p", { class: "small", style: { marginTop: "8px" } }, ULT_TEXT[u.kind])));
     })),
     h("section", { class: "block" }, h("h2", {}, "Traits"),
@@ -157,7 +177,7 @@ export function rolesPage(main: HTMLElement) {
 export function rulesPage(main: HTMLElement) {
   const cell = (v: number) => {
     const pts = (1 / (1 + Math.exp(-v)) - 0.5) * 100;
-    return h("td", { class: "r sw", style: { background: pts > 0 ? `rgba(231,102,36,${Math.min(0.6, pts / 6)})` : pts < 0 ? `rgba(51,140,237,${Math.min(0.6, -pts / 6)})` : undefined } }, `${pts > 0.05 ? "+" : ""}${pts.toFixed(1)}`);
+    return h("td", { class: "r sw", style: { background: pts > 0 ? `rgba(210,47,39,${Math.min(0.5, pts / 7)})` : pts < 0 ? `rgba(21,86,200,${Math.min(0.5, -pts / 7)})` : undefined } }, `${pts > 0.05 ? "+" : ""}${pts.toFixed(1)}`);
   };
   const mapTabs = (body: (id: string) => HTMLElement) => {
     const el = h("div");
@@ -202,7 +222,7 @@ export function rulesPage(main: HTMLElement) {
         h("li", {}, `What you don't throw carries over, even if its owner dies, and makes that player's next buy ${KEPT_VALUE} cheaper. You can throw one of each kind a round.`),
         h("li", {}, "The odds on gear already count on abilities being used well. So the % you see after the call is how yours did next to theirs, compared with a normal round."))),
     h("section", { class: "block" }, h("h2", {}, "Plans by map"),
-      h("p", {}, "How much each plan helps the attackers if both captains then make good mid-round calls, in round win chance. Orange is good for attackers, blue for defenders. The plan is only a nudge: a right or wrong mid-round call can move a round by 10 points or more."),
+      h("p", {}, "How much each plan helps the attackers if both captains then make good mid-round calls, in round win chance. Red is good for attackers, blue for defenders. The plan is only a nudge: a right or wrong mid-round call can move a round by 10 points or more."),
       mapTabs((id) => h("div", { class: "table-scroll" }, h("table", { class: "data swing" },
         h("thead", {}, h("tr", {}, h("th", {}, "Attack ↓  Defense →"), ...DEF_TACTICS.map((d) => h("th", { class: "r" }, d)))),
         h("tbody", {}, ...ATK_TACTICS.map((a, i) => h("tr", {}, h("th", {}, a), ...mapModel(id).plans[i].map(cell)))))))),

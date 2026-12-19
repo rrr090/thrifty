@@ -21,7 +21,7 @@ import {
   type Briefing, type Difficulty, type Ev, type Game, type Kit, type MidCall, type Opening, type Pending, type Player, type RoundLog,
 } from "../game/sim";
 import { ATK_ABOUT, ATK_TACTICS, DEF_ABOUT, DEF_TACTICS, MAP, MAPS, type Pro, type Team } from "../game/world";
-import { credits, h, k, mixBar, pct } from "../ui";
+import { barcode, credits, h, inkOn, k, mixBar, pct, price } from "../ui";
 
 let enginePromise: Promise<Engine> | null = null;
 const getEngine = () => (enginePromise ??= Engine.load("./data/"));
@@ -333,7 +333,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
         h("div", { class: "lineup-map" }, h("div", { class: "lm-art", html: mapSvg(m) }),
           ...slots.map((sl, i) => {
             const [x, y] = spot(nav, sl.zone, true, i);
-            return h("div", { class: `lm-tok${held === i ? " on" : ""}`, title: g.us[jobs[i]].name, style: { left: `${x}%`, top: `${(y / 64) * 100}%` } }, token(g.us[jobs[i]].role, "#2f7fd6", "face"));
+            return h("div", { class: `lm-tok${held === i ? " on" : ""}`, title: g.us[jobs[i]].name, style: { left: `${x}%`, top: `${(y / 64) * 100}%` } }, token(g.us[jobs[i]].role, "#1556c8", "face"));
           })),
         h("div", { class: "slots" }, ...slots.map((sl, i) => h("button", {
           type: "button", class: `slot${held === i ? " on" : ""}${sl.first || sl.last || sl.solo ? " key" : ""}`, "aria-pressed": String(held === i), title: sl.about,
@@ -354,13 +354,16 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
         ? h("p", { class: "muted small", style: { margin: "0" } }, "Pistol round: everyone spends their 800 on a light shield and abilities. Pick a plan and lock it in.")
         : h("div", { class: "calls" }, h("span", { class: "row-label" }, "Team buy"),
           ...TEAM_CALLS.map((name, c) => h("button", { type: "button", class: "btn ghost sm", onclick: () => { kits = callKits(g.us, c, ph); draw(); } }, name)));
-      const drops = plan.drops.length
-        ? h("div", { class: "small muted" }, "Drops: ", plan.drops.map((d) => `${g.us[d.from].name} → ${g.us[d.to].name} (${credits(d.amount)})`).join(", "))
-        : null;
-      const summary = h("div", { class: "buy-sum" },
-        h("div", {}, h("span", { class: "muted small" }, "Team loadout"), h("b", {}, k(plan.L))),
-        h("div", {}, h("span", { class: "muted small" }, "Left in the bank"), h("b", {}, k(plan.left.reduce((s, x) => s + x, 0)))),
-        gr ? h("div", {}, h("span", { class: "muted small" }, "Counts as"), h("b", {}, teamBuyName(gr.buy))) : null);
+      // What you're about to buy, as a till receipt.
+      const line = (a: string, b: string, cls = "") => h("div", { class: `rc-line ${cls}` }, h("span", {}, a), h("span", {}, b));
+      const summary = h("div", { class: "till" }, h("div", { class: "receipt" },
+        h("div", { class: "rc-items" },
+          ...g.us.map((p, i) => line(`${p.name} · ${kits[i].id <= 0 ? (p.weapon ? `keeps ${WEAPONS[p.weapon].name}` : kits[i].id < 0 ? "Pistol" : "Save") : WEAPONS[heldWeapon(p, kits[i])].name}`, credits(kitCost(p, kits[i]).total))),
+          ...plan.drops.map((d) => line(`  ${g.us[d.from].name} pays for ${g.us[d.to].name}`, credits(d.amount), "sub"))),
+        line("Total", credits(g.us.reduce((s, p, i) => s + kitCost(p, kits[i]).total, 0)), "total"),
+        line("Left in the bank", credits(plan.left.reduce((s, x) => s + x, 0))),
+        line("Team loadout", credits(plan.L)),
+        gr ? line("Counts as", teamBuyName(gr.buy), "strong") : null));
       const tip = lesson === Infinity ? null : buyTip(g.round, atk, g.log.length ? g.log[g.log.length - 1].won : null, gr ? teamBuyName(gr.best) : null);
       const coach = tip && coachCard(tip, lesson < LESSON.done ? () => { finishGuide(); draw(); } : undefined);
 
@@ -372,7 +375,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
         h("div", { class: "row-label" }, "Enemy", teamBadge(t)),
         h("div", { class: "enemy-row" }, ...g.them.map((p) => h("div", { class: "en" }, token(p.role, g.team.color, "face sm", p.name),
           h("span", { class: "en-w", html: p.weapon ? weaponSvg(p.weapon) : "" }), ultReady(p) ? h("span", { class: "ult-ready", title: `${p.name}'s ult (${ROLE_ULT[p.role].name}) is ready: ${ULT_TEXT[ROLE_ULT[p.role].kind]}` }, "ULT") : null))),
-        h("div", {}, h("span", { class: "coin" }), h("b", {}, `${k(read.lo)}–${k(read.hi)}`), h("span", { class: "muted small" }, b.intel ? " in their bank (drone read)" : " in their bank (your guess)")),
+        h("div", {}, h("b", { class: "read" }, `${k(read.lo)}–${k(read.hi)}`), h("span", { class: "muted small" }, b.intel ? " in their bank (drone read)" : " in their bank (your guess)")),
         h("div", { class: "small muted" }, ph === "pistol" ? "Everyone starts with 800."
           : `${read.guns} SMG${read.guns === 1 ? "" : "s"} or better kept · ${read.shields} shield${read.shields === 1 ? "" : "s"} kept · ${read.streak ? `lost the last ${read.streak === 1 ? "round" : read.streak}` : "won the last round"}`),
         b.intel ? h("div", { class: "small" }, h("b", {}, "They usually run: "),
@@ -405,17 +408,18 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
         plan.ok ? "Lock in" : plan.why);
       stage.replaceChildren(h("div", { class: "buy" }, coach,
         h("div", { class: `buy-main${has(LESSON.buy) ? "" : " plan-first"}` }, squad, h("div", { class: `block planner${has(LESSON.jobs) ? "" : " solo"}` }, tactics, has(LESSON.jobs) ? lineup : null)),
-        h("div", { class: "buy-side" }, calls, has(LESSON.buy) ? summary : null, drops, lock, has(LESSON.buy) ? enemy : null, has(LESSON.extras) ? timeout : null, has(LESSON.extras) ? analyst : null)));
+        h("div", { class: "buy-side" }, calls, has(LESSON.buy) ? summary : null, lock,
+          has(LESSON.buy) ? h("div", { class: "notices" }, enemy, has(LESSON.extras) ? timeout : null, has(LESSON.extras) ? analyst : null) : null)));
     };
 
     const playerCard = (p: Player, i: number, plan: ReturnType<typeof makePlan>) => {
       const ult = ROLE_ULT[p.role];
       const ready = ultReady(p), lesson = lessonNow();
-      const card = h("div", { class: `pcard${ults.has(i) ? " ulting" : ""}`, style: { "--hc": g.usTeam.color } as any },
+      const card = h("div", { class: `pcard${ults.has(i) ? " ulting" : ""}`, style: { "--hc": g.usTeam.color, "--hi": inkOn(g.usTeam.color) } },
         h("div", { class: "pc-top" }, token(p.role, g.usTeam.color, "face lg"),
           h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(p.role), p.role),
             h("span", { class: "chip trait", title: PASSIVES[p.passive].text }, PASSIVES[p.passive].label))),
-        h("div", { class: "pc-bank" }, h("span", { class: "coin" }), credits(p.bank)),
+        h("div", { class: "pc-bank" }, h("span", { class: "small muted" }, "Bank"), price(p.bank)),
         lesson < LESSON.buy ? null : h("div", { class: "small muted pc-kept" }, p.weapon || p.armor || (p.kept && lesson >= LESSON.abilities) ? `Kept: ${gear(lesson >= LESSON.abilities ? p : { ...p, kept: false })}` : "Nothing kept"),
         lesson < LESSON.abilities ? null : (() => {
           const a = ROLE_ABILITY[p.role], has = carries(p, kits[i]);
@@ -440,7 +444,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
             type: "button", class: `kit${kits[i] === kit ? " on" : ""}`, disabled: ok ? undefined : true,
             "aria-pressed": String(kits[i] === kit),
             onclick: () => { kits = trial; draw(); },
-          }, h("span", {}, label), h("small", {}, keeps ? `kept · ${credits(c.total)}` : credits(c.total))));
+          }, h("span", { class: "kit-n" }, label), h("span", { class: "kit-g", html: weaponSvg(heldWeapon(p, kit)) }), keeps ? h("small", { class: "kept" }, "kept") : null, price(c.total)));
         }
         card.append(btns);
       }
@@ -460,7 +464,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
 
 // ---------- the round ----------
 
-/** Time to walk one corridor at normal speed. Keep it a little above the .tok transition in style.css, or tokens cut corners. */
+/** Time to walk one corridor at normal speed. Keep it a little above the .tok transition in styles/match.css, or tokens cut corners. */
 const STEP = 380;
 const SPEEDS = [1, 1.5, 2];
 let speed = (() => { try { const s = Number(localStorage.getItem("thrifty.speed")); return SPEEDS.includes(s) ? s : 1; } catch { return 1; } })();
@@ -730,21 +734,16 @@ function lateCall(box: HTMLElement, g: Game, pd: Pending, first: boolean): Promi
 function afterRound(stage: HTMLElement, g: Game, log: RoundLog, lesson: string | null): Promise<void> {
   return new Promise((resolve) => {
     const box = stage.querySelector(".round") as HTMLElement;
-    const rows = log.money.map((m, i) => h("tr", {},
-      h("td", {}, h("span", { class: "who" }, token(m.role, g.usTeam.color, `face xs${m.alive ? "" : " dead"}`), h("b", {}, m.name))),
-      h("td", { class: "r" }, m.kills ? `${m.kills}` : ""),
-      h("td", { class: "r" }, `+${credits(m.after - m.before + m.spent)}`),
-      h("td", { class: "r" }, h("b", {}, credits(m.after))),
-      h("td", { class: "small muted hide-sm" }, m.weapon || m.armor || g.us[i].kept ? gear({ ...m, kept: g.us[i].kept }) : ""),
-      h("td", {}, ultPips(g.us[i]))));
+    // Payday prints under the kills, so the next round is one click away without scrolling.
+    const rows = log.money.map((m) => h("div", { class: `pay${m.alive ? "" : " out"}` },
+      h("b", {}, m.name), h("span", { class: "pay-g", html: m.weapon ? weaponSvg(m.weapon) : "", title: m.weapon || m.armor ? `Keeps ${gear({ ...m, kept: false })}` : undefined }),
+      h("span", {}, `+${credits(m.after - m.before + m.spent)}`), h("b", {}, credits(m.after))));
     const next = h("button", { class: "btn", type: "button", onclick: () => resolve() }, "Next round →");
-    if (lesson) box.append(h("p", { class: "coach-line after" }, lesson));
-    box.append(
-      h("div", { class: "table-scroll" }, h("table", { class: "data money-table" },
-        h("thead", {}, h("tr", {}, h("th", {}, "Player"), h("th", { class: "r" }, "Kills"), h("th", { class: "r" }, "Earned"), h("th", { class: "r" }, "Bank"), h("th", { class: "hide-sm" }, "Kept"), h("th", {}, "Ult"))),
-        h("tbody", {}, ...rows))),
-      h("p", { class: "small muted" }, `Next round you're ${usAttacking(g) ? "attacking" : "defending"}. ${phase(g) === "pistol" ? "Half time: money resets and you get fresh timeouts." : ""}`),
-      h("div", { class: "cta" }, next));
+    const side = box.querySelector(".arena-side")!;
+    side.append(h("div", { class: "till payday" }, h("div", { class: "receipt" },
+      h("div", { class: "pay head" }, h("span", {}, "Payday"), h("span", {}, "kept"), h("span", {}, "earned"), h("span", {}, "bank")), ...rows)));
+    if (lesson) side.append(h("p", { class: "coach-line after" }, lesson));
+    side.append(next, h("p", { class: "small muted next-side" }, `Next round you're ${usAttacking(g) ? "attacking" : "defending"}.${phase(g) === "pistol" ? " Half time: money resets and you get fresh timeouts." : ""}`));
     next.focus({ preventScroll: true });
   });
 }
@@ -789,10 +788,11 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
 
   stage.replaceChildren(
     h("section", { class: `block end ${won ? "won" : "lost"}` },
+      h("div", { class: "till end-till" }, mapReceipt(g, won, grade)),
+      h("div", { class: "end-main" },
       h("div", { class: "end-top" },
         h("div", {},
-          h("div", { class: "kicker" }, won ? "Victory" : "Defeat", ` · vs ${g.team.name} on ${MAP[g.map].name}`),
-          h("h2", { class: "end-score" }, `${g.score[0]} – ${g.score[1]}`),
+          h("h1", {}, won ? "You won the map." : "You lost the map."),
           h("p", { class: "big-line" }, won
             ? (cost < 0.05 ? "Clean win, and your buys were sharp." : "A win's a win. The buys were a bit loose, though.")
             : (cost < 0.05 ? "Your calls were good. Sometimes the rounds just don't fall your way." : "Lost it, and the buy menu didn't help."))),
@@ -823,7 +823,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
             : !won ? h("button", { class: "btn", type: "button", onclick: again }, "Try again") : null)
           : ctx.mode === "learn" ? h("a", { class: "btn", href: "#/match/circuit" }, "Start a Champions run")
           : h("button", { class: "btn", type: "button", onclick: again }, ctx.mode === "daily" ? "Play it again" : "Play again"),
-        h("a", { class: "btn ghost", href: ctx.mode === "circuit" ? "#/circuit" : "#/" }, ctx.mode === "circuit" ? "Circuit" : "Main menu"))),
+        h("a", { class: "btn ghost", href: ctx.mode === "circuit" ? "#/circuit" : "#/" }, ctx.mode === "circuit" ? "Circuit" : "Main menu")))),
     h("details", { class: "nerd block" }, h("summary", {}, "Every round"),
       h("div", { class: "table-scroll" }, h("table", { class: "data" },
         h("thead", {}, h("tr", {}, ...["Round", "Side", "You", "Them", "Plans", "Odds", "Result", "Call", "Buy cost"].map((t) => h("th", {}, t)))),
@@ -836,6 +836,26 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
     ),
   );
   window.scrollTo({ top: 0 });
+}
+
+/** The whole map on one long receipt: every round is a line item. */
+function mapReceipt(g: Game, won: boolean, grade: string): HTMLElement {
+  const line = (cls: string, ...xs: string[]) => h("div", { class: `rc-line ${cls}` }, ...xs.map((x) => h("span", {}, x)));
+  const spent = g.log.reduce((s, r) => s + r.usL, 0), score = `${g.score[0]}-${g.score[1]}`;
+  return h("div", { class: "receipt long" },
+    h("div", { class: "rc-shop" }, "Thrifty"),
+    h("div", { class: "rc-mid" }, `${MAP[g.map].name} · vs ${g.team.name}`),
+    h("div", { class: "end-score" }, `${g.score[0]} – ${g.score[1]}`),
+    h("div", { class: `rubber ${won ? "win" : "loss"}` }, won ? "Won" : "Lost"),
+    h("div", { class: "rc-rounds" }, ...g.log.flatMap((r, i) => [
+      i === 12 ? h("div", { class: "rc-mid half" }, "half time") : null,
+      line(r.won ? "w" : "l", String(r.round).padStart(2, "0"), r.usBuy, k(r.usL), r.won ? "won" : "lost"),
+    ]).filter((x): x is HTMLElement => !!x)),
+    line("total", "Loadouts", credits(spent)),
+    line("", "Per round won", g.score[0] ? credits(spent / g.score[0]) : "no refunds"),
+    line("strong", "Buy grade", grade),
+    barcode(`THRIFTY ${score}`),
+    h("div", { class: "rc-mid" }, won ? "Thank you for saving" : "Please come again"));
 }
 
 /** After a circuit win: sign one of the beaten team's players. */
@@ -874,8 +894,8 @@ function sparkline(chances: (number | null)[]): HTMLElement | null {
   const x = (i: number) => 8 + (i / n) * (W - 16), y = (v: number) => 8 + (1 - v) * (H - 16);
   const d = pts.map(([i, v], j) => `${j ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   const svg = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Your map win chance before each round">
-    <line x1="8" x2="${W - 8}" y1="${y(0.5)}" y2="${y(0.5)}" stroke="#474747" stroke-dasharray="3 4"/>
-    <path d="${d}" fill="none" stroke="#f5c542" stroke-width="2.5" stroke-linejoin="round"/>
+    <line x1="8" x2="${W - 8}" y1="${y(0.5)}" y2="${y(0.5)}" stroke="#8a968f" stroke-dasharray="3 4"/>
+    <path d="${d}" fill="none" stroke="#1556c8" stroke-width="2.5" stroke-linejoin="round"/>
     <text x="${W - 10}" y="${y(0.5) - 5}" class="tick" text-anchor="end">50%</text></svg>`;
   return h("div", { style: { marginTop: "12px" } }, h("div", { class: "row-label" }, "Your map win chance before each round"), h("div", { html: svg }));
 }

@@ -1,4 +1,4 @@
-import { BUY_COLOR, getJSON, h, k, link, pct } from "../ui";
+import { BUY_COLOR, getJSON, h, k, link, pct, price } from "../ui";
 
 export interface Option { buy: number; name: string; L: number; q: number }
 export interface Question {
@@ -42,9 +42,9 @@ export function questionCard(q: Question, onAnswer?: (best: boolean, pro: boolea
       h("span", { class: "chip" }, q.map), h("span", { class: "chip" }, `Round ${q.round}`), side),
     h("div", { class: "q-title" }, `You're ${q.team} against ${q.opp}. ${situation(q)}`),
     h("div", { class: "money" },
-      h("div", {}, h("div", { class: "who" }, "Your team"), h("div", { class: "amt" }, h("span", { class: "coin", "aria-hidden": "true" }), q.bank.toLocaleString("en-US")),
+      h("div", {}, h("div", { class: "who" }, "Your team"), h("div", { class: "amt" }, price(q.bank)),
         h("div", { class: "sub" }, q.gear > 500 ? `+ ${k(q.gear)} of guns still in hand` : "no guns left over")),
-      h("div", {}, h("div", { class: "who" }, q.opp), h("div", { class: "amt" }, h("span", { class: "coin", "aria-hidden": "true" }), q.obank.toLocaleString("en-US")),
+      h("div", {}, h("div", { class: "who" }, q.opp), h("div", { class: "amt" }, price(q.obank)),
         h("div", { class: "sub" }, q.ogear > 500 ? `+ ${k(q.ogear)} of guns still in hand` : "no guns left over"))),
     h("div", { class: "row-label" }, "What do you buy?"),
     choices, reveal);
@@ -59,7 +59,7 @@ export function questionCard(q: Question, onAnswer?: (best: boolean, pro: boolea
     const top = Math.max(...q.options.map((o) => o.q));
     const lo = Math.max(0, Math.min(...q.options.map((o) => o.q)) - 0.06);
     reveal.append(
-      h("div", { class: "verdict-line", style: { color: gotIt ? "#53c556" : "#f5c542" } },
+      h("div", { class: "verdict-line", style: { color: gotIt ? "#00713d" : "#d22f27" } },
         gotIt ? "Nice, that's the solver's buy." : `The solver goes ${optionName(q, q.best).toLowerCase()} here.`),
       h("p", { style: { margin: "0" } },
         `${q.team} went ${optionName(q, q.pro).toLowerCase()}${proRight ? " too" : ""}, `,
@@ -68,7 +68,7 @@ export function questionCard(q: Question, onAnswer?: (best: boolean, pro: boolea
         proRight ? "" : ` By the solver's math that buy cost them ${((top - (q.options.find((o) => o.buy === q.pro)?.q ?? top)) * 100).toFixed(1)}% chance to win the map.`),
       ...q.options.map((o) => h("div", { class: "reveal-row" },
         h("span", {}, o.name, o.buy === q.pro ? h("span", { class: "muted small" }, " (pros)") : null),
-        h("div", { class: "track" }, h("div", { class: "fill", style: { width: `${((o.q - lo) / Math.max(0.01, top - lo)) * 100}%`, background: o.buy === q.best ? "#53c556" : BUY_COLOR[Math.min(o.buy, 3)] } })),
+        h("div", { class: "track" }, h("div", { class: "fill", style: { width: `${((o.q - lo) / Math.max(0.01, top - lo)) * 100}%`, background: o.buy === q.best ? "#00713d" : BUY_COLOR[Math.min(o.buy, 3)] } })),
         h("b", { class: "num", style: { textAlign: "right" } }, pct(o.q)))),
       h("div", { class: "small muted" }, `Chance to win the map with each buy, if ${q.opp} buys the way pros usually do.`),
     );
@@ -127,7 +127,7 @@ export async function playPage(main: HTMLElement) {
         h("h2", { style: { fontSize: "40px" } }, `${mine} / 10`),
         h("p", { class: "big-line" }, `${verdict} The pro teams in these exact spots made the solver's buy ${pros} out of 10 times, and you copied the pros ${agreedPro === 1 ? "once" : `${agreedPro} times`}.`),
         h("div", { class: "recap" }, ...log.map(({ q: x, best }) => h("div", {},
-          h("b", { style: { color: best ? "#53c556" : "#f5c542" } }, best ? "✔" : "✖"),
+          h("b", { style: { color: best ? "#00713d" : "#d22f27" } }, best ? "✔" : "✖"),
           h("span", {}, `${x.team} vs ${x.opp}, round ${x.round}`),
           h("span", { class: "muted small" }, `solver: ${optionName(x, x.best).toLowerCase()} · pros: ${optionName(x, x.pro).toLowerCase()}`)))),
         h("div", { class: "cta" }, h("button", { class: "btn", type: "button", onclick: start }, "Play again"), copy, link("#/takes", "Why the solver thinks that", "btn ghost"))));

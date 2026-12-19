@@ -26,9 +26,9 @@ function realCheck(c: any, title: string): HTMLElement {
     ...rows.map(([name, real, model, n]) => h("div", { class: "reveal-row", style: { gridTemplateColumns: "150px 1fr 56px" } },
       h("span", {}, name, h("span", { class: "muted small" }, ` (${n.toLocaleString("en-US")})`)),
       h("div", { class: "track", style: { position: "relative" } }, h("div", { class: "fill", style: { width: `${real * 100}%`, background: TEAM_COLOR[0] } }),
-        h("div", { title: `Expected before the buy: ${pct(model)}`, style: { position: "absolute", top: "-3px", bottom: "-3px", left: `${model * 100}%`, width: "3px", background: "#efefef", borderRadius: "2px" } })),
+        h("div", { title: `Expected before the buy: ${pct(model)}`, style: { position: "absolute", top: "-3px", bottom: "-3px", left: `${model * 100}%`, width: "3px", background: "#14211b", borderRadius: "2px" } })),
       h("b", { class: "num", style: { textAlign: "right" } }, pct(real)))),
-    h("div", { class: "small muted" }, "White line = where that group was expected to finish before the buy, given the score and money. Beating your line is what counts."),
+    h("div", { class: "small muted" }, "Black line = where that group was expected to finish before the buy, given the score and money. Beating your line is what counts."),
     h("details", { class: "nerd" }, h("summary", {}, "Nerd stuff"),
       h("p", { class: "small muted" }, `${title}. Before the buy, the model expected ${pct(c.model_V_follow, 1)} and ${pct(c.model_V_other, 1)} for the two groups, so they started in similar spots. Logistic regression of the map result on following the advice, controlling for the situation (the model's map value) and both teams' strength that year: ${c.logodds >= 0 ? "+" : ""}${c.logodds} log-odds (±${c.se}), p = ${c.p}.`)));
 }
@@ -56,7 +56,7 @@ export async function findingsPage(main: HTMLElement) {
   main.append(h("section", { class: "block" },
     h("h2", {}, "Round 2 is where it hurts most"),
     h("p", { class: "muted" }, "How much chance to win the map each team gives away with its buy, by round of the half. Round 2 is double anything else."),
-    barChart({ labels: rih.map((r: any) => String(r.rih)), values: rih.map((r: any) => r.cost * 100), color: "#f5c542",
+    barChart({ labels: rih.map((r: any) => String(r.rih)), values: rih.map((r: any) => r.cost * 100), color: "#00713d",
       yMax: 1, yTicks: [0, 0.5, 1], yFmt: (v) => `${v}%`, xLabel: "Round of the half",
       tooltip: (i) => `Round ${rih[i].rih}: ${(rih[i].cost * 100).toFixed(2)}% per team<br>Pros save ${pct(rih[i].pro[0])} of the time, the solver ${pct(rih[i].best[0])}`, highlight: [0] })));
 

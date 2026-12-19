@@ -95,7 +95,7 @@ export async function teamPage(main: HTMLElement, slug: string) {
       h("p", { class: "small muted" }, `Best buy picked ${pct(t.best_rate)} of the time. ` +
         (t.round2_force === null ? "" : `Forced round 2 after a lost pistol ${pct(t.round2_force)} of the time (${t.round2_n} chances).`))),
     h("section", { class: "block" }, h("h2", {}, "Year by year"),
-      barChart({ labels: yrs, values: yrs.map((y) => t.by_year[y] * 100), color: "#f5c542", yMax: Math.max(8, ...yrs.map((y) => t.by_year[y] * 100 + 1)),
+      barChart({ labels: yrs, values: yrs.map((y) => t.by_year[y] * 100), color: "#00713d", yMax: Math.max(8, ...yrs.map((y) => t.by_year[y] * 100 + 1)),
         yTicks: [0, 4, 8], yFmt: (v) => `${v}%`, height: 240, width: 420, tooltip: (i) => `${yrs[i]}: ${(t.by_year[yrs[i]] * 100).toFixed(1)}% a map thrown in the buy menu<br>Average team: ${(league * 100).toFixed(1)}%` }))));
   main.append(h("section", { class: "block" }, h("h2", {}, "Their priciest buys"),
     h("p", { class: "muted" }, "The rounds where the buy cost them the most. Open the replay to see the whole map."),

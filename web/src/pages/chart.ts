@@ -2,7 +2,7 @@ import { BUY_COLOR, buyName, h, hideTip, k, moveTip, pct, showTip } from "../ui"
 
 // What the solved buy does with the money you have.
 const DECISIONS = ["Save", "Spend part", "Spend it all (or full buy)"];
-const DECISION_COLOR = [BUY_COLOR[0], BUY_COLOR[2], BUY_COLOR[3]];
+const DECISION_COLOR = [BUY_COLOR[0], BUY_COLOR[1], BUY_COLOR[3]];
 function decision(i: number, L: number[]): number {
   if (L[3] < 6000 || i === 0) return 0;      // broke, or keeping the money
   return L[i] < L[3] ? 1 : 2;
@@ -68,7 +68,7 @@ export async function chartPage(main: HTMLElement) {
       d.addEventListener("pointerleave", hideTip);
       grid.append(d);
     }));
-    const xAxis = h("div", { style: { display: "flex", justifyContent: "space-between", color: "#9c9c9c", fontSize: "12px", marginTop: "4px" } },
+    const xAxis = h("div", { style: { display: "flex", justifyContent: "space-between", color: "#55625b", fontSize: "12px", marginTop: "4px" } },
       ...[0, 7500, 15000, 22500, 30000].map((v) => h("span", {}, k(v))));
     out.replaceChildren(
       h("h2", {}, SPOTS[spot][0]),

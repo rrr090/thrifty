@@ -8,35 +8,39 @@ import { navOf, path, spot, type Nav } from "./nav";
 import { MAP, type GameMap, type Pt } from "./world";
 
 const H = 64; // map box is 100 x 64
-// On the map, sides beat team colours: you are always blue, they are always orange.
-const SIDE = { us: "#2f7fd6", them: "#d9622a" };
+// On the map, sides beat team colours: you are always blue, they are always red.
+const SIDE = { us: "#1556c8", them: "#d22f27" };
 
+// Side-on silhouettes in a 120 x 40 box, barrel to the right. Generic guns, drawn for this game.
 export const WEAPON_ICON = [
-  "M6 4 H20 V8 H13 L11 13 H7 L8 8 H6 Z",
-  "M3 3 H24 V8 H14 L12 13 H7 L8 8 H3 Z",
-  "M2 4 H30 V8 H23 V12 H19 V8 H13 L11 13 H6 L7 8 H2 Z",
-  "M1 5 H37 V7.5 H31 V9.5 H21 V12.5 H17 V9.5 H11 L9 13 H4 L5 9.5 H1 Z",
-  "M0 5.5 H40 V7.5 H29 V9.5 H19 L17 13 H12 L13 9.5 H0 Z M19 2 H29 V5 H19 Z",
+  "M30 11 H82 V20 H60 L57 23 H49 L44 36 H31 L36 20 H30 Z",
+  "M24 9 H92 V20 H64 V22 C64 26 61 28 57 28 H50 L46 38 H31 L37 21 H24 Z M54 21 V24.500 H57 C59 24.500 60 23.500 60 21 Z",
+  "M8 11 H22 V8 H76 V12 H98 V17 H76 V21 H70 L72 38 H60 L57 22 H50 L46 33 H36 L39 21 H22 L10 27 H8 Z",
+  "M2 12 H22 L30 9 H42 V6 H62 V9 H88 V11.500 H118 V15.500 H88 V19 H67 C68 26 71 31 75 35 L65 39 C60 33 57 26 56 19.500 H50 L45 32 H35 L39 20 H28 L6 28 H2 Z",
+  "M2 15 H24 L32 12 H46 V9.500 H40 V4 H72 V9.500 H66 V12 H84 V13.500 H119 V17 H84 V20 H62 V27 H52 V20 H48 L43 33 H33 L37 21 H28 L8 29 H2 Z",
 ];
 export function weaponSvg(w: number, cls = "wpn"): string {
-  return `<svg class="${cls}" viewBox="0 0 40 14" aria-label="${WEAPONS[w].name}" role="img"><path d="${WEAPON_ICON[w]}" fill="currentColor"/></svg>`;
+  return `<svg class="${cls}" viewBox="0 0 120 40" aria-label="${WEAPONS[w].name}" role="img"><path d="${WEAPON_ICON[w]}" fill="currentColor" fill-rule="evenodd"/></svg>`;
 }
 
+let uid = 0;
+/** The map as a printed floor plan: hatched walls, pale floors, shelves for cover. */
 export function mapSvg(m: GameMap): string {
+  const INK = "#14211b", id = `hatch${uid++}`;
   const r = ([x, y, w, hh]: [number, number, number, number], a: string) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" ${a}/>`;
-  // Rooms and corridors on solid ground, outlined: reads like a tactical minimap.
-  const edges = m.areas.map((a) => r(a, `rx=".8" fill="none" stroke="#5b6476" stroke-width=".9"`)).join("");
-  const areas = m.areas.map((a) => r(a, `rx=".8" fill="${m.floor}"`)).join("");
-  const walls = m.walls.map((a) => r(a, `rx=".6" fill="${m.wall}"`)).join("");
-  const grid = Array.from({ length: 9 }, (_, i) => `<line x1="${(i + 1) * 10}" y1="0" x2="${(i + 1) * 10}" y2="${H}" stroke="#fff" stroke-opacity=".025" stroke-width=".3"/>`).join("")
-    + Array.from({ length: 6 }, (_, i) => `<line x1="0" y1="${(i + 1) * 10}" x2="100" y2="${(i + 1) * 10}" stroke="#fff" stroke-opacity=".025" stroke-width=".3"/>`).join("");
-  const spawn = (p: Pt, c: string) => `<rect x="${p[0] - 7}" y="${p[1] - 3}" width="14" height="6" rx="2" fill="${c}" opacity=".12"/>`;
-  const callouts = m.callouts.map(([x, y, t]) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="1.9" font-weight="600" fill="#fff" opacity=".42" font-family="Inter, sans-serif" letter-spacing=".05">${t.toUpperCase()}</text>`).join("");
-  const plant = (p: Pt) => `<rect x="${p[0] - 5}" y="${p[1] - 4}" width="10" height="8" rx="1" fill="${m.tint}" fill-opacity=".13" stroke="${m.tint}" stroke-opacity=".55" stroke-width=".35" stroke-dasharray="1 .8"/>`;
-  const letter = (p: Pt, n: string) => `<text x="${p[0]}" y="${p[1] + 2.4}" text-anchor="middle" font-size="7" font-weight="700" fill="${m.tint}" opacity=".5" font-family="Chakra Petch, sans-serif">${n}</text>`;
+  const edges = m.areas.map((a) => r(a, `rx=".4" fill="none" stroke="${INK}" stroke-width="1.100"`)).join("");
+  const areas = m.areas.map((a) => r(a, `rx=".4" fill="${m.floor}"`)).join("");
+  const walls = m.walls.map((a) => r(a, `rx=".2" fill="${m.wall}" stroke="${INK}" stroke-width=".28"`)
+    + (a[2] >= a[3] ? `<path d="M${a[0]} ${a[1] + a[3] / 2} h${a[2]}" stroke="${INK}" stroke-width=".18"/>` : `<path d="M${a[0] + a[2] / 2} ${a[1]} v${a[3]}" stroke="${INK}" stroke-width=".18"/>`)).join("");
+  const tiles = `<path d="${Array.from({ length: 19 }, (_, i) => `M${(i + 1) * 5} 0V${H}`).join("")}${Array.from({ length: 12 }, (_, i) => `M0 ${(i + 1) * 5}H100`).join("")}" stroke="${INK}" stroke-opacity=".06" stroke-width=".2"/>`;
+  const spawn = (p: Pt) => `<rect x="${p[0] - 7}" y="${p[1] - 3}" width="14" height="6" rx=".4" fill="none" stroke="${INK}" stroke-opacity=".3" stroke-width=".25" stroke-dasharray=".8 .8"/>`;
+  const callouts = m.callouts.map(([x, y, t]) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="1.950" font-weight="700" fill="${INK}" opacity=".72" font-family="Archivo, sans-serif">${t}</text>`).join("");
+  const plant = (p: Pt) => `<rect x="${p[0] - 5}" y="${p[1] - 4}" width="10" height="8" rx=".5" fill="${m.tint}" fill-opacity=".13" stroke="${m.tint}" stroke-width=".4" stroke-dasharray="1.200 .8"/>`;
+  const letter = (p: Pt, n: string) => `<text x="${p[0]}" y="${p[1] + 2.5}" text-anchor="middle" font-size="7" fill="${m.tint}" opacity=".75" font-family="Bowlby One, sans-serif">${n}</text>`;
   return `<svg viewBox="0 0 100 ${H}" preserveAspectRatio="xMidYMid meet" class="map-bg" aria-hidden="true">
-    <rect width="100" height="${H}" rx="3" fill="#0d1016"/>${edges}${areas}${grid}
-    ${spawn(m.atk, "#e76624")}${spawn(m.def, "#338ced")}
+    <defs><pattern id="${id}" width="1.600" height="1.600" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.600" height="1.600" fill="#dce3de"/><path d="M0 0V1.600" stroke="#b3beb7" stroke-width=".7"/></pattern></defs>
+    <rect width="100" height="${H}" fill="url(#${id})"/>${edges}${areas}${tiles}
+    ${spawn(m.atk)}${spawn(m.def)}
     ${plant(m.A)}${plant(m.B)}${letter(m.A, "A")}${letter(m.B, "B")}${walls}${callouts}
   </svg>`;
 }

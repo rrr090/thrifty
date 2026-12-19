@@ -23,15 +23,15 @@ export function lineChart(opts: {
   const Y = (v: number) => T + (1 - (v - opts.yMin) / (opts.yMax - opts.yMin)) * (H - T - B);
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: W >= 700 ? "chart wide" : "chart", role: "img" }) as SVGSVGElement;
   for (const sh of opts.shade ?? [])
-    svg.append(s("rect", { x: X(sh.from) - 4, y: T, width: X(sh.to) - X(sh.from) + 8, height: H - T - B, fill: "rgba(255,255,255,0.035)" }));
+    svg.append(s("rect", { x: X(sh.from) - 4, y: T, width: X(sh.to) - X(sh.from) + 8, height: H - T - B, fill: "rgba(20,33,27,0.05)" }));
   for (const t of opts.yTicks) {
-    svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#303030", "stroke-width": 1 }));
+    svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#dde3df", "stroke-width": 1 }));
     const lab = s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end", class: "tick" });
     lab.textContent = opts.yFmt(t);
     svg.append(lab);
   }
   if (opts.refLine !== undefined)
-    svg.append(s("line", { x1: L, x2: W - R, y1: Y(opts.refLine), y2: Y(opts.refLine), stroke: "#474747", "stroke-width": 1, "stroke-dasharray": "3 3" }));
+    svg.append(s("line", { x1: L, x2: W - R, y1: Y(opts.refLine), y2: Y(opts.refLine), stroke: "#8a968f", "stroke-width": 1, "stroke-dasharray": "3 3" }));
   const step = Math.max(1, Math.ceil(n / 14));
   opts.x.forEach((xv, i) => {
     if (i % step !== 0 && i !== n - 1) return;
@@ -52,10 +52,10 @@ export function lineChart(opts: {
     const se = opts.series[0];
     const v = se.values[m.i];
     if (v === null) continue;
-    svg.append(s("circle", { cx: X(m.i), cy: Y(v), r: 4.5, fill: m.color, stroke: "#191919", "stroke-width": 2 }));
+    svg.append(s("circle", { cx: X(m.i), cy: Y(v), r: 4.5, fill: m.color, stroke: "#ffffff", "stroke-width": 2 }));
   }
-  const cross = s("line", { y1: T, y2: H - B, stroke: "#9c9c9c", "stroke-width": 1, visibility: "hidden" });
-  const dots = opts.series.map((se) => s("circle", { r: 4, fill: se.color, stroke: "#191919", "stroke-width": 2, visibility: "hidden" }));
+  const cross = s("line", { y1: T, y2: H - B, stroke: "#55625b", "stroke-width": 1, visibility: "hidden" });
+  const dots = opts.series.map((se) => s("circle", { r: 4, fill: se.color, stroke: "#ffffff", "stroke-width": 2, visibility: "hidden" }));
   svg.append(cross, ...dots);
   const hit = s("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
   svg.append(hit);
@@ -95,7 +95,7 @@ export function barChart(opts: {
   const Y = (v: number) => T + (1 - (v - y0) / (opts.yMax - y0)) * (H - T - B);
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: W >= 700 ? "chart wide" : "chart", role: "img" });
   for (const t of opts.yTicks) {
-    svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#303030" }));
+    svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#dde3df" }));
     const lab = s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end", class: "tick" });
     lab.textContent = opts.yFmt(t);
     svg.append(lab);
@@ -123,7 +123,7 @@ export function barChart(opts: {
     lab.textContent = opts.labels[i];
     svg.append(lab);
   });
-  svg.append(s("line", { x1: L, x2: W - R, y1: Y(0), y2: Y(0), stroke: "#474747" }));
+  svg.append(s("line", { x1: L, x2: W - R, y1: Y(0), y2: Y(0), stroke: "#8a968f" }));
   const wrap = h("div", { class: "chart-wrap" });
   wrap.append(svg);
   if (opts.xLabel) wrap.append(h("div", { class: "axis-label" }, opts.xLabel));
@@ -137,16 +137,16 @@ export function calibration(points: { pred: number; real: number; n: number }[],
   const Y = (v: number) => T + (1 - v) * (H - T - B);
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart small", role: "img" });
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-    svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#303030" }));
+    svg.append(s("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: "#dde3df" }));
     const a = s("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end", class: "tick" }); a.textContent = `${t * 100}%`; svg.append(a);
     const b = s("text", { x: X(t), y: H - 14, "text-anchor": "middle", class: "tick" }); b.textContent = `${t * 100}%`; svg.append(b);
   }
-  svg.append(s("line", { x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), stroke: "#474747", "stroke-dasharray": "4 4" }));
+  svg.append(s("line", { x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), stroke: "#8a968f", "stroke-dasharray": "4 4" }));
   let d = "";
   points.forEach((p, i) => (d += `${i ? "L" : "M"}${X(p.pred)},${Y(p.real)}`));
   svg.append(s("path", { d, fill: "none", stroke: color, "stroke-width": 2 }));
   for (const p of points) {
-    const c = s("circle", { cx: X(p.pred), cy: Y(p.real), r: 4.5, fill: color, stroke: "#191919", "stroke-width": 2 });
+    const c = s("circle", { cx: X(p.pred), cy: Y(p.real), r: 4.5, fill: color, stroke: "#ffffff", "stroke-width": 2 });
     c.addEventListener("pointerenter", (e) => showTip(e as PointerEvent, `Predicted ${(p.pred * 100).toFixed(1)}%<br>Happened ${(p.real * 100).toFixed(1)}%<br>${p.n.toLocaleString("en-US")} cases`));
     c.addEventListener("pointerleave", hideTip);
     svg.append(c);

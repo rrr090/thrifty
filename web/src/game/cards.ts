@@ -1,5 +1,5 @@
 // UI pieces shared by the game pages: player cards, tokens, team badges, opponent and map cards.
-import { h } from "../ui";
+import { h, inkOn } from "../ui";
 import { mapSvg } from "./mapview";
 import { avatarSvg, PASSIVES, ROLE_COLOR, ROLE_ICON, ROLE_ULT, ULT_TEXT, type Role } from "./roles";
 import { DIFFICULTY } from "./sim";
@@ -28,14 +28,14 @@ export function agentPool(p: Pro): HTMLElement | null {
 /** A real player. */
 export function proCard(p: Pro, opts: { color?: string; tag?: string; onclick?: () => void; picked?: boolean; compact?: boolean; note?: string } = {}): HTMLElement {
   const tag = opts.onclick ? "button" : "div";
-  const color = opts.color ?? "#5d6779";
+  const color = opts.color ?? "#55625b";
   const s = p.stats;
   const ult = ROLE_ULT[p.role];
   return h(tag, {
     class: `hcard pro${opts.picked ? " picked" : ""}${opts.compact ? " compact" : ""}`,
     type: opts.onclick ? "button" : undefined, onclick: opts.onclick,
     "aria-pressed": opts.onclick ? String(!!opts.picked) : undefined,
-    style: { "--hc": color } as any,
+    style: { "--hc": color, "--hi": inkOn(color) },
   },
     h("div", { class: "pc-art" },
       h("span", { class: "pc-tok", html: avatarSvg(p.role, color) }),
@@ -50,7 +50,7 @@ export function proCard(p: Pro, opts: { color?: string; tag?: string; onclick?: 
 }
 
 export function teamBadge(t: { tag: string; color: string }, big = false): HTMLElement {
-  return h("span", { class: `tbadge${big ? " big" : ""}`, style: { background: t.color } }, t.tag);
+  return h("span", { class: `tbadge${big ? " big" : ""}`, style: { background: t.color, color: inkOn(t.color) } }, t.tag);
 }
 
 export function stars(d: number): HTMLElement {

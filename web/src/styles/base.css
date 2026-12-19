@@ -1,0 +1,134 @@
+/* Thrifty looks like a cut-price supermarket. The materials, and what each one is for:
+   - floor: pale lino behind everything       - paper: white sheets, for reading
+   - ticket: yellow, always "this is picked"  - green: the shop itself, and the main button
+   - receipt: money that has been counted     - till: the dark display with the score
+   - blue is you, red is them, everywhere. */
+:root {
+  color-scheme: light;
+  --floor: #e3e9e5; --floor-2: #dbe2dd;
+  --paper: #fff; --paper-2: #f1f4f2; --steel: #b9c3bd; --hover: #fff8c9;
+  --line: #d3dbd6; --axis: #8a968f;
+  --ink: #14211b; --ink-2: #55625b;
+  --green: #00713d; --green-d: #004d2a;
+  --ticket: #ffdf1b; --ticket-d: #e0bd00;
+  --team-a: #1556c8; --team-b: #d22f27;
+  --good: #00713d; --warn: #8a5200; --bad: #c22a22;
+  --accent: #1556c8;
+  --till: #0b1a17; --lit: #8ff5d2;
+  --hc: #55625b; --hi: #fff; /* a team's colour, and the ink that reads on it */
+  --price: "Bowlby One", "Archivo Black", Impact, sans-serif;
+  --display: "Archivo", system-ui, sans-serif;
+  --mono: "Sometype Mono", ui-monospace, Consolas, monospace;
+  --lift: 0 1px 1px rgba(20,33,27,.10), 0 3px 8px rgba(20,33,27,.07);
+  --torn: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
+  font-family: var(--display);
+  background: var(--floor);
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.5; font-size: 16px; overflow-x: clip; background: conic-gradient(var(--floor-2) 25%, var(--floor) 0 50%, var(--floor-2) 0 75%, var(--floor) 0) 0 0 / 112px 112px; }
+a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+h1, h2, h3 { line-height: 1.08; margin: 0 0 .5em; font-weight: 800; text-wrap: balance; }
+h1 { font-family: var(--price); font-weight: 400; font-size: clamp(30px, 4.8vw, 50px); line-height: 1.02; }
+h2 { font-size: 25px; font-stretch: 88%; }
+h3 { font-size: 18px; }
+p { margin: 0 0 1em; }
+sup { line-height: 0; }
+:focus-visible { outline: 3px solid var(--team-a); outline-offset: 2px; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13.5px; }
+.tiny { font-size: 11.5px; }
+.num { font-variant-numeric: tabular-nums; }
+.gold { color: var(--green); font-weight: 700; }
+.warn { color: var(--warn); font-weight: 600; }
+
+/* ---------- prices, barcodes ---------- */
+.price { font-family: var(--price); font-weight: 400; line-height: 1; white-space: nowrap; }
+.price sup { font-size: .56em; vertical-align: baseline; position: relative; top: -.62em; margin-left: .04em; }
+.barcode svg { width: 100%; height: 44px; display: block; fill: var(--ink); }
+
+/* ---------- the shop front ---------- */
+header.top { position: relative; z-index: 20; background: var(--green); color: #fff; margin-bottom: 16px; }
+/* the awning: green and white scallops */
+header.top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; pointer-events: none;
+  background: radial-gradient(circle at 14px 0, var(--green) 13.5px, transparent 14px) 0 0 / 56px 14px repeat-x, radial-gradient(circle at 14px 0, #fff 13.5px, transparent 14px) 28px 0 / 56px 14px repeat-x;
+  filter: drop-shadow(0 2px 1px rgba(20,33,27,.18)); }
+.top-in { max-width: 1160px; margin: 0 auto; display: flex; align-items: center; gap: 26px; padding: 12px 20px; }
+.brand, .brand:hover { display: flex; align-items: center; color: var(--ticket); text-decoration: none; font: 400 25px/1 var(--price); flex: none; }
+.brand svg { height: 42px; width: 31px; display: block; }
+.brand span { background: var(--ticket); color: var(--ink); height: 42px; display: grid; place-items: center; padding: 0 14px 0 3px; margin-left: -1px; }
+nav.main { display: flex; gap: 4px; flex-wrap: wrap; }
+nav.main a { display: flex; align-items: center; gap: 7px; color: #fff; padding: 5px 11px 5px 6px; border-radius: 4px; font-size: 15px; font-weight: 600; text-decoration: none; }
+nav.main a i { font: 400 12px/1 var(--price); display: grid; place-items: center; width: 22px; height: 22px; border-radius: 3px; background: var(--green-d); color: #fff; }
+nav.main a:hover { background: var(--green-d); }
+nav.main a.on { background: #fff; color: var(--ink); }
+nav.main a.on i { background: var(--ticket); color: var(--ink); }
+nav.main a:focus-visible, .brand:focus-visible { outline-color: var(--ticket); }
+main { max-width: 1160px; margin: 0 auto; padding: 26px 20px 80px; }
+main:has(.captain) { max-width: 1440px; }
+footer { max-width: 1160px; margin: 0 auto; padding: 20px 20px 40px; color: var(--ink-2); font-size: 13px; border-top: 2px dashed var(--steel); }
+
+/* ---------- paper ---------- */
+.block, .stat, .steps > div, .tool, .card-q { background: var(--paper); border-radius: 4px; padding: 22px; margin: 0 0 18px; box-shadow: var(--lift); }
+.stat, .steps > div, .tool { margin: 0; padding: 18px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.stat-value { font: 400 32px/1.1 var(--price); }
+.stat-value.gold { font-weight: 400; }
+.stat-label { font-size: 15px; margin-top: 4px; }
+.stat-note { color: var(--ink-2); font-size: 13px; margin-top: 6px; }
+.cta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
+.kicker { font-weight: 800; font-size: 15px; color: var(--green); margin-bottom: 4px; }
+.big-line { font-size: clamp(17px, 1.9vw, 20px); line-height: 1.45; max-width: 64ch; }
+.row-label { font-size: 14px; font-weight: 700; margin: 10px 0 6px; }
+
+/* Till keys: they go down when you press them. */
+.btn { display: inline-flex; align-items: center; justify-content: center; padding: 10px 18px 12px; border-radius: 6px; border: 0; cursor: pointer; min-height: 46px;
+  background: var(--green); color: #fff; font: 800 16px/1.2 var(--display); text-decoration: none; text-align: center; box-shadow: inset 0 -4px 0 var(--green-d); }
+.btn:hover { filter: brightness(1.08); text-decoration: none; }
+.btn:active:not([disabled]) { transform: translateY(2px); box-shadow: inset 0 -2px 0 var(--green-d); }
+.btn.ghost { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--steel), inset 0 -4px 0 var(--steel); }
+.btn.ghost:hover { filter: none; background: var(--paper-2); }
+.btn.sm { min-height: 38px; padding: 6px 12px 9px; font-size: 14px; }
+.btn.xs { min-height: 0; padding: 2px 8px 4px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--steel), inset 0 -2px 0 var(--steel); }
+.btn[disabled], .btn.ghost[disabled] { background: #d5dcd8; color: #55625b; box-shadow: none; cursor: not-allowed; filter: none; }
+.btn.lock { width: 100%; min-height: 58px; font: 400 21px/1.1 var(--price); }
+.btn.lock[disabled] { font: 700 15px/1.3 var(--display); }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 3px; background: var(--paper-2); font-size: 13px; font-weight: 600; color: var(--ink); }
+.chip.atk, .chip.def { background: var(--ink); color: #fff; }
+.chip.trait { background: none; box-shadow: inset 0 0 0 1px var(--steel); cursor: help; justify-self: start; }
+.chip.ult { background: var(--ticket); justify-self: start; }
+.badge-good, .badge-bad, .badge-warn { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 800; }
+.badge-good { color: var(--good); }
+.badge-bad { color: var(--bad); }
+.badge-warn { color: var(--warn); }
+.steps { counter-reset: s; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.steps > div { box-shadow: none; padding: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 14px; align-content: start; }
+.steps > div::before { counter-increment: s; content: counter(s); grid-row: 1 / 3; font: 400 46px/.9 var(--price); color: var(--green); }
+.steps b { font-size: 18px; }
+.steps p { margin: 2px 0 0; }
+
+/* ---------- receipts ---------- */
+.till { filter: drop-shadow(0 1px 1px rgba(20,33,27,.18)) drop-shadow(0 4px 8px rgba(20,33,27,.10)); }
+.receipt { background: #fff; padding: 14px 14px 20px; font: 500 13px/1.45 var(--mono); font-variant-numeric: tabular-nums; -webkit-mask: var(--torn); mask: var(--torn); }
+.rc-line { display: flex; justify-content: space-between; gap: 10px; }
+.rc-line > span:first-child { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.rc-line.sub { color: var(--ink-2); font-size: 12px; }
+.rc-line.total { border-top: 1.5px dashed var(--ink); margin-top: 7px; padding-top: 6px; font-weight: 700; font-size: 17px; }
+.rc-line.strong { font-weight: 700; }
+
+@media (max-width: 860px) { .grid2, .grid3, .grid4, .steps { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .top-in { flex-wrap: wrap; gap: 8px; padding: 10px 14px 8px; }
+  nav.main { width: calc(100% + 28px); margin: 0 -14px; padding: 0 14px 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  nav.main::-webkit-scrollbar { display: none; }
+  nav.main a { flex: none; }
+  .brand, .brand:hover { font-size: 22px; }
+  .brand svg { height: 36px; width: 27px; }
+  .brand span { height: 36px; }
+  main { padding: 20px 14px 60px; }
+  .block { padding: 16px; }
+}

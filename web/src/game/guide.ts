@@ -30,7 +30,7 @@ export function buyTip(round: number, attack: boolean, lastWon: boolean | null, 
 
 /** A line for the mid-round call. */
 export function callTip(round: number, attack: boolean): string | null {
-  if (round === 1) return "Blue is you, orange is them. You only see enemies near your players. Hit the site they aren't on, but a long walk gives them time to get there.";
+  if (round === 1) return "Blue is you, red is them. You only see enemies near your players. Hit the site they aren't on, but a long walk gives them time to get there.";
   if (round === 3) return "Your team already picked what to throw. Tap one to keep it instead.";
   if (round === 13 && !attack) return "Rotate if you're sure where they're going. If you guess wrong, you have to run all the way back.";
   return null;

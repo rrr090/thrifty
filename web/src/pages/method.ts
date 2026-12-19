@@ -20,7 +20,7 @@ export async function methodPage(main: HTMLElement) {
       h("li", {}, "It sees a buy as a credit number. Five Spectres, or two Vandals plus three Sheriffs: both count as about 16k."),
       h("li", {}, "It assumes both teams are equally good unless you tell the coach otherwise. Aim, comms and that one Jett don't show up in an economy."),
       h("li", {}, "The simulated head-to-heads happen inside the model. That's why every hot take also gets a real-match check."))));
-  const nerd = h("details", { class: "nerd" }, h("summary", { style: { fontSize: "18px", fontFamily: "var(--display)", color: "var(--gold)", margin: "10px 0" } }, "Open the nerd stuff: data, models, checks"));
+  const nerd = h("details", { class: "nerd" }, h("summary", { style: { fontSize: "18px", fontFamily: "var(--display)", color: "var(--green)", margin: "10px 0" } }, "Open the nerd stuff: data, models, checks"));
   main.append(nerd);
 
   nerd.append(section("1. The data",

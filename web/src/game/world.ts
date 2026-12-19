@@ -14,7 +14,7 @@ export const MAPS: GameMap[] = [
   {
     // An original layout: two sites, long flanks, a courtyard mid with links to both sites.
     id: "kiln", name: "Kiln", blurb: "A brickworks. Long flanks to both sites, a courtyard mid that links to each.",
-    floor: "#262b35", wall: "#3c4352", tint: "#ffb35c",
+    floor: "#fff6df", wall: "#e8c07a", tint: "#8a5200",
     areas: [
       [38, 1, 24, 10], [20, 2, 20, 9], [60, 2, 22, 9],         // defender spawn and its two exits
       [5, 7, 27, 20], [69, 7, 26, 21],                         // A site, B site
@@ -32,7 +32,7 @@ export const MAPS: GameMap[] = [
   {
     // Two long lanes and a tight mid. Mid opens into A up top, but only onto the B lane: B is the long way round.
     id: "foundry", name: "Foundry", blurb: "An old steelworks. A tight mid that opens into A; B is the long way round.",
-    floor: "#262a33", wall: "#454c5a", tint: "#f5a142",
+    floor: "#f4f7f9", wall: "#aebcc7", tint: "#34536b",
     areas: [
       [38, 1, 24, 11], [28, 2, 12, 9], [60, 2, 12, 9],         // defender spawn, two doors
       [4, 3, 26, 25], [70, 3, 26, 20],                         // A site, B site
@@ -49,7 +49,7 @@ export const MAPS: GameMap[] = [
   {
     // A has two attacker entrances and a wide mouth to mid. B has one narrow lane and a culvert.
     id: "lagoon", name: "Lagoon", blurb: "A flooded resort. A is wide open with two ways in, B is one long corridor.",
-    floor: "#1d2c33", wall: "#37505a", tint: "#4fd1c5",
+    floor: "#e6f8f4", wall: "#8fd3c6", tint: "#006b5e",
     areas: [
       [40, 1, 22, 11], [32, 3, 12, 10], [60, 2, 14, 9],        // defender spawn, two exits
       [4, 3, 34, 26], [72, 2, 23, 22],                         // A site, B site
@@ -66,7 +66,7 @@ export const MAPS: GameMap[] = [
   {
     // Both sites open straight off defender spawn, so rotations are quick. Mid never reaches spawn: only two stairs up.
     id: "citadel", name: "Citadel", blurb: "A mountain fortress. Sites sit right next to defender spawn, so help comes fast.",
-    floor: "#2c2633", wall: "#51455f", tint: "#c08bff",
+    floor: "#f6f0fd", wall: "#cbb4ec", tint: "#5f35b5",
     areas: [
       [5, 3, 90, 19],                                          // the hall: A, defender spawn, B
       [5, 20, 11, 28], [84, 20, 11, 28],                       // west ramp, east ramp

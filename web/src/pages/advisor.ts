@@ -80,7 +80,7 @@ export async function advisorPage(main: HTMLElement) {
     h("div", { class: "kicker" }, "Ask the coach"), h("h1", {}, "What should we buy?"),
     h("p", { class: "big-line" }, "Set up the round: score, side, both teams' money. The coach solves the buy for this exact spot and tells you what each option is worth. It's the same solver that graded the pros."),
   );
-  const presetRow = h("div", { class: "cta", style: { marginTop: "0" } });
+  const presetRow = h("div", { class: "cta", style: { margin: "0 0 16px" } });
   const form = h("section", { class: "block" });
   main.append(h("div", { class: "row-label" }, "Or load a classic spot"), presetRow, form, result);
 
@@ -179,7 +179,7 @@ function renderAdvice(st: YouState, r: YouAdvice | null): HTMLElement {
   return h("div", {},
     h("section", { class: "block" },
       h("div", { class: "verdict" },
-        h("div", {}, h("div", { class: "muted small" }, "Coach says"), h("div", { class: "verdict-main", style: { color: loadoutColor(r.L[best]) === BUY_COLOR[0] ? "#6aabf1" : loadoutColor(r.L[best]) } }, verdict)),
+        h("div", {}, h("div", { class: "muted small" }, "Coach says"), h("div", { class: "verdict-main", style: { color: loadoutColor(r.L[best]) === BUY_COLOR[0] ? BUY_COLOR[2] : loadoutColor(r.L[best]) } }, verdict)),
         h("div", {}, h("div", { class: "muted small" }, "Your chance to win the map"), h("div", { class: "verdict-main" }, pct(r.value, 1))),
         h("div", {}, h("div", { class: "muted small" }, "Their solved buy"), h("div", { class: "verdict-main", style: { fontSize: "24px" } }, theirName))),
       mixed ? h("p", { class: "note" }, "No single right answer here. If you always made the same call, a smart team would read it and punish you, so the coach mixes. Treat the mix as odds.") : null,
@@ -196,6 +196,6 @@ function renderAdvice(st: YouState, r: YouAdvice | null): HTMLElement {
       h("div", { class: "qgrid", style: { marginTop: "12px" } },
         h("div", { class: "hd" }, "You \\ They"), ...BUY_SHORT.map((b) => h("div", { class: "hd" }, b)),
         ...r.table.flatMap((row, i) => [h("div", { class: "hd", style: { textAlign: "left" } }, BUY_SHORT[i]),
-          ...row.map((q) => h("div", { style: { background: `rgba(51,140,237,${Math.max(0, Math.min(1, (q - 0.2) / 0.8)) * 0.55})` } }, pct(q, 1)))]))),
+          ...row.map((q) => h("div", { style: { background: `rgba(21,86,200,${Math.max(0, Math.min(1, (q - 0.2) / 0.8)) * 0.4})` } }, pct(q, 1)))]))),
   );
 }

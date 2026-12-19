@@ -1,4 +1,6 @@
-import "./style.css";
+import "./styles/base.css";
+import "./styles/pages.css";
+import "./styles/match.css";
 import { h, hideTip } from "./ui";
 import { home } from "./pages/home";
 import { advisorPage } from "./pages/advisor";
@@ -34,10 +36,11 @@ const routes: [RegExp, Page, string][] = [
 ];
 const NAV: [string, string][] = [["", "Play"], ["circuit", "Champions run"], ["league", "Teams"], ["roles", "Roles"], ["rules", "How to play"], ["lab", "Lab"]];
 
-const logo = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#f5c542"/><circle cx="16" cy="16" r="11" fill="none" stroke="#1a1405" stroke-width="2" opacity=".35"/><path d="M19.5 11.2a5.5 5.5 0 1 0 0 9.6" fill="none" stroke="#1a1405" stroke-width="3" stroke-linecap="round"/></svg>`;
+// The shop sign: a swing ticket with the name on it.
+const logo = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M0 8 L8 0 H24 V32 H8 L0 24 Z" fill="currentColor"/><circle cx="8" cy="16" r="3" fill="#00713d"/></svg>`;
 
 const app = document.getElementById("app")!;
-const nav = h("nav", { class: "main" }, ...NAV.map(([k, t]) => h("a", { href: `#/${k}`, "data-k": k }, t)));
+const nav = h("nav", { class: "main" }, ...NAV.map(([k, t], i) => h("a", { href: `#/${k}`, "data-k": k }, h("i", { "aria-hidden": "true" }, String(i + 1)), t)));
 const mainEl = h("main");
 app.append(
   h("header", { class: "top" }, h("div", { class: "top-in" }, h("a", { href: "#/", class: "brand", html: `${logo}<span>Thrifty</span>` }), nav)),
