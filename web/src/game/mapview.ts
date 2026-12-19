@@ -3,7 +3,8 @@ import { h } from "../ui";
 import { avatarSvg, ROLE_ULT } from "./roles";
 import type { Game, Opening, Player } from "./sim";
 import { heldWeapon, WEAPONS } from "./sim";
-import { navOf, spot, type Nav } from "./nav";
+import type { Site, Use } from "./mid";
+import { navOf, path, spot, type Nav } from "./nav";
 import { MAP, type GameMap, type Pt } from "./world";
 
 const H = 64; // map box is 100 x 64
@@ -133,6 +134,43 @@ export class Arena {
     this.layer.append(this.spikeEl);
     this.say(`Spike planted on ${where}`);
   }
+
+  // ---------- abilities ----------
+
+  private mark(p: Pt, cls: string, r = 0): HTMLElement {
+    const el = h("div", { class: `ab ${cls}`, style: { left: `${p[0]}%`, top: `${(p[1] / H) * 100}%`, ...(r ? { width: `${r * 2}%` } : {}) } });
+    this.el.querySelector(".arena-map")!.append(el);
+    return el;
+  }
+  /** Where a side's living players step onto a site: [the last zone outside, the first one on it]. */
+  private doors(from: string[], site: Site): [string, string][] {
+    const zone = this.nav.siteZone[site], seen = new Map<string, [string, string]>();
+    for (const z of from) {
+      const p = [z, ...path(this.nav, z, this.nav.site[site])], i = p.findIndex((x) => zone.includes(x));
+      if (i > 0) seen.set(`${p[i - 1]}>${p[i]}`, [p[i - 1], p[i]]);
+    }
+    return [...seen.values()];
+  }
+  private pending: (() => void)[] = [];
+  /** Put one side's abilities on the map. `foes` is where the other side's living players are, `site` the one being hit. */
+  abilities(us: boolean, attack: boolean, use: Use, foes: string[], site: Site) {
+    const side = us ? "us" : "them", at = (z: string) => this.nav.nodes[z];
+    if (use.smoke) for (const [a, b] of this.doors(foes, use.smoke))
+      this.mark([at(a)[0] * 0.55 + at(b)[0] * 0.45, at(a)[1] * 0.55 + at(b)[1] * 0.45], `smoke ${side}`, 5);
+    if (use.recon) this.mark([50, H / 2], `recon ${side}`, 60);
+    if (use.flash) this.pending.push(() => { this.mark(at(this.nav.site[site]), `flash ${side}`, 13); });
+    if (use.trap && !attack) {
+      const trap = use.trap, spots = this.doors(foes, trap).map(([, b]) => b);
+      for (const z of new Set(spots.length ? spots : [this.nav.site[trap]])) {
+        const el = us ? this.mark(at(z), `trap ${side}`) : null; // you only find out about theirs when you step on it
+        if (trap === site) this.pending.push(() => (el ?? this.mark(at(z), `trap ${side}`)).classList.add("off"));
+      }
+    }
+  }
+  /** The hit has reached the site: flashes pop and traps go off. */
+  hit() { this.pending.splice(0).forEach((f) => f()); }
+  clearSmoke() { this.el.querySelectorAll(".ab.smoke").forEach((x) => x.classList.add("gone")); }
+  sweep() { this.mark([50, H / 2], "recon us", 60); }
 
   revive(us: boolean, who: number, by: number) {
     const ps = us ? this.g.us : this.g.them;

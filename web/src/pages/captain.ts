@@ -2,10 +2,11 @@
 // Game rules live in ../game/sim.ts.
 import { Engine } from "../engine";
 import { mapCard, opponentCard, proCard, roleIcon, teamBadge, teamPicker, token } from "../game/cards";
-import { PASSIVES, ROLE_ULT, ULT_TEXT } from "../game/roles";
+import { PASSIVES, ROLE_ULT, ULT_TEXT, type Role } from "../game/roles";
 import { loadLeague, proKey, type League } from "../game/league";
 import { walkIn, type Beat } from "../game/choreo";
-import { aimedAt, LEANS, other, spotted, type Habit, type Lean, type Site } from "../game/mid";
+import { aimedAt, LEANS, other, spotted, type Habit, type Lean, type Site, type Use } from "../game/mid";
+import { ABILITIES, ABILITY, abilityIcon, KEPT_VALUE, ROLE_ABILITY, works, type Ability } from "../game/abilities";
 import { hops, navOf, spot, type Nav } from "../game/nav";
 import { slotsOf, zoneName } from "../game/jobs";
 import { Arena, mapSvg, weaponSvg } from "../game/mapview";
@@ -14,7 +15,7 @@ import {
   STAGES, startRun, today, type Mode,
 } from "../game/progress";
 import {
-  brief, callKits, defaultJobs, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, openRound, phase,
+  brief, callKits, carries, defaultJobs, lastBeforeReset, ourTeamUse, callTimeout, counterOf, finishRound, grade, heldWeapon, kitCost, KITS, makePlan, newGame, openRound, phase,
   resolveCall, TEAM_CALLS, teamBuyName, theirCalls, ultCost, ultReady, usAttacking, WEAPONS,
   type Briefing, type Difficulty, type Ev, type Game, type Kit, type MidCall, type Opening, type Pending, type Player, type RoundLog,
 } from "../game/sim";
@@ -25,10 +26,10 @@ let enginePromise: Promise<Engine> | null = null;
 const getEngine = () => (enginePromise ??= Engine.load("./data/"));
 
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-const gear = (p: { weapon: number; armor: number }) => {
+const gear = (p: { weapon: number; armor: number; kept?: boolean; role: Role }) => {
   const w = p.weapon ? WEAPONS[p.weapon].name : "";
   const a = p.armor >= 1000 ? "heavy shield" : p.armor ? "light shield" : "";
-  return [w, a].filter(Boolean).join(" + ") || "nothing";
+  return [w, a, p.kept ? ROLE_ABILITY[p.role] : ""].filter(Boolean).join(" + ") || "nothing";
 };
 const sideChip = (atk: boolean) => h("span", { class: `chip ${atk ? "atk" : "def"}` }, atk ? "Attacking" : "Defending");
 const tacticName = (atk: boolean, t: number) => (atk ? ATK_TACTICS : DEF_TACTICS)[t];
@@ -380,7 +381,12 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
           h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(p.role), p.role),
             h("span", { class: "chip trait", title: PASSIVES[p.passive].text }, PASSIVES[p.passive].label))),
         h("div", { class: "pc-bank" }, h("span", { class: "coin" }), credits(p.bank)),
-        h("div", { class: "small muted pc-kept" }, p.weapon || p.armor ? `Kept: ${gear(p)}` : "Nothing kept"),
+        h("div", { class: "small muted pc-kept" }, p.weapon || p.armor || p.kept ? `Kept: ${gear(p)}` : "Nothing kept"),
+        (() => {
+          const a = ROLE_ABILITY[p.role], has = carries(p, kits[i]);
+          return h("div", { class: `pc-ab${has ? "" : " no"}`, title: ABILITY[a][atk ? "atk" : "def"] },
+            h("span", { html: abilityIcon(a) }), has ? `${ABILITY[a].name}${p.kept ? ` · ${KEPT_VALUE} off` : ""}` : `No ${ABILITY[a].name.toLowerCase()} on a save`);
+        })(),
         h("div", { class: "pc-ult" }, ultPips(p),
           h("button", { type: "button", class: `ultbtn${ults.has(i) ? " on" : ""}`, disabled: ready ? undefined : true,
             title: `${ult.name}: ${ULT_TEXT[ult.kind]}`, "aria-pressed": String(ults.has(i)),
@@ -419,12 +425,14 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
 
 // ---------- the round ----------
 
-/** Time to walk one corridor. Keep it a little above the .tok transition in style.css, or tokens cut corners. */
+/** Time to walk one corridor at normal speed. Keep it a little above the .tok transition in style.css, or tokens cut corners. */
 const STEP = 380;
+const SPEEDS = [1, 1.5, 2];
+let speed = (() => { try { const s = Number(localStorage.getItem("thrifty.speed")); return SPEEDS.includes(s) ? s : 1; } catch { return 1; } })();
 
 async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Opening): Promise<RoundLog> {
   let fast = reduceMotion();
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, fast ? 0 : ms));
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, fast ? 0 : ms / speed));
   const arena = new Arena(g, op);
   const atk = op.usAttack;
   const odds = h("b", { class: "num" }, pct(op.gearOdds));
@@ -437,8 +445,16 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
       h("span", { class: "small reveal-t" }, "plan: ?")));
   const skip = h("button", { type: "button", class: "btn ghost sm" }, "Skip ahead");
   skip.addEventListener("click", () => { fast = true; });
+  const pace = h("button", { type: "button", class: "btn ghost sm" });
+  const setPace = () => { pace.textContent = `Speed ${speed}×`; arena.el.style.setProperty("--glide", `${0.33 / speed}s`); };
+  pace.addEventListener("click", () => {
+    speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    try { localStorage.setItem("thrifty.speed", String(speed)); } catch { /* private window */ }
+    setPace();
+  });
+  setPace();
   const notes = h("div", { class: "round-notes" });
-  const box = h("div", { class: "block round" }, head, arena.el, Arena.loadouts(g, op), notes, h("div", { class: "cta" }, skip));
+  const box = h("div", { class: "block round" }, head, arena.el, Arena.loadouts(g, op), notes, h("div", { class: "cta" }, skip, pace));
   stage.replaceChildren(box);
   box.scrollIntoView?.({ block: "start" });
   const note = (text: string | Node, cls = "") => notes.append(h("div", { class: `rn ${cls}` }, text));
@@ -458,9 +474,14 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   await wait(450);
 
   // Beat by beat: everyone walks one corridor, then any fight in reach happens.
+  let hitOn: Site | null = null; // the site being hit, until someone gets there
   const play = async (beats: Beat[], fog = false) => {
     for (const bt of beats) {
       arena.step(bt);
+      if (hitOn) {
+        const zone = arena.nav.siteZone[hitOn], alive = atk ? arena.us : arena.them;
+        if ((atk ? bt.us : bt.them).some((z, i) => alive[i].alive && zone.includes(z))) { hitOn = null; arena.hit(); }
+      }
       if (fog) look(bt);
       const fights = bt.ev.filter((e) => e.t !== "end");
       await wait(fights.length ? STEP + 80 : STEP);
@@ -481,9 +502,14 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   }
 
   // The mid-round call.
-  const mid = await midCall(box, g, op, arena.nav);
+  const standing = (zs: string[], alive: boolean[]) => zs.filter((_, i) => alive[i]);
+  const ours = standing(op.choreo.us, op.choreo.usAlive), theirs = standing(op.choreo.them, op.choreo.themAlive);
+  const mid = await midCall(box, g, op, arena);
   fast = reduceMotion();
-  const pd = resolveCall(g, engine, op, mid);
+  const pd = resolveCall(g, engine, op, mid.call, mid.use);
+  arena.abilities(true, atk, atk ? { ...pd.thrown.us, recon: undefined } : pd.thrown.us, theirs, pd.site);
+  arena.abilities(false, !atk, pd.thrown.them, ours, pd.site);
+  hitOn = pd.site;
   arena.show("all");
   (head.querySelector(".reveal-t") as HTMLElement).textContent = tacticName(!atk, pd.themTactic);
   oddsLabel.textContent = "Odds now";
@@ -491,7 +517,10 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   odds.classList.add(pd.pWin >= pd.gearOdds ? "up" : "down");
   arena.say(atk ? `Go ${pd.site}!` : pd.usMid === "hold" ? "Hold your spots" : `Rotate ${pd.usMid}`);
   note(callStory(pd), pd.swing > 0.1 ? "good" : pd.countered || pd.swing < -0.1 ? "bad" : "muted");
+  const thrown = abilityStory(pd);
+  if (thrown) note(thrown, pd.abilSwing > 0.03 ? "good" : pd.abilSwing < -0.03 ? "bad" : "muted");
   await play(pd.beats);
+  arena.clearSmoke();
 
   let decision: "retake" | "save" | null = null;
   if (pd.call) {
@@ -535,6 +564,23 @@ function callStory(pd: Pending): string {
   return `${faked}; ${answer}. ${onSite(pd.home)[0].toUpperCase()}${onSite(pd.home).slice(1)} when the hit landed${pd.late ? `, ${pd.late} still running` : ""}${pd.pincer ? ", and it came from two sides" : ""}.${smoke}`;
 }
 
+/** What everyone's abilities did, and whether yours beat theirs. */
+function abilityStory(pd: Pending): string | null {
+  const said = (us: boolean): string[] => {
+    const u = us ? pd.thrown.us : pd.thrown.them, attack = us === pd.usAttack, out: string[] = [];
+    if (u.recon) out.push(attack ? "recon showed where everyone was" : (pd.usAttack ? pd.themMid : pd.usMid) === "hold" ? "recon sped everyone up" : "recon went nowhere with everyone rotating");
+    if (u.smoke) out.push(attack ? (pd.heldUp ? `smoke held up ${pd.heldUp}` : "smoke held up nobody") : u.smoke === pd.site ? "smoke slowed the hit" : `smoke on ${u.smoke} did nothing`);
+    if (u.flash) out.push(attack ? (pd.home > 1 ? `flash caught ${pd.home}` : pd.home ? "flash caught just one" : "flash hit an empty site") : pd.home > 1 ? "flash blinded the hit" : "flash had nobody behind it");
+    if (u.trap) out.push(u.trap === pd.site ? ((pd.usAttack ? pd.themMid : pd.usMid) === pd.site ? `trap on ${u.trap} wasn't needed` : `trap on ${u.trap} went off`) : `trap on ${u.trap} never went off`);
+    return out;
+  };
+  const [a, b] = [said(true), said(false)];
+  if (!a.length && !b.length) return null;
+  const before = 1 / (1 + Math.exp(Math.log(1 / pd.pWin - 1) + pd.abilSwing));
+  const pts = Math.round((pd.pWin - before) * 100);
+  return `Abilities (${pts > 0 ? "+" : pts < 0 ? "−" : "±"}${Math.abs(pts)}%). ${a.length ? `Your ${a.join(", ")}.` : "You kept yours."} ${b.length ? `Their ${b.join(", ")}.` : "They kept theirs."}`;
+}
+
 /** "2 on A, 1 mid" for the enemies you can see. */
 function seenText(nav: Nav, zones: string[]): string {
   const n: Record<string, number> = {};
@@ -546,31 +592,62 @@ function seenText(nav: Nav, zones: string[]): string {
   return Object.entries(n).sort().map(([k, v]) => `${v} ${k}`).join(", ");
 }
 
-function midCall(box: HTMLElement, g: Game, op: Opening, nav: Nav): Promise<MidCall> {
+function midCall(box: HTMLElement, g: Game, op: Opening, arena: Arena): Promise<{ call: MidCall; use: Use }> {
+  const nav = arena.nav;
   const atk = op.usAttack;
   const aim = aimedAt(op.usTactic, op.aim);
   const mine = op.choreo.us.filter((_, i) => op.choreo.usAlive[i]);
   const seen = op.recon ? [0, 1, 2, 3, 4].filter((i) => op.choreo.themAlive[i]) : op.seen;
-  const left = op.choreo.themAlive.filter(Boolean).length - seen.length;
+  const up = [0, 1, 2, 3, 4].filter((i) => op.choreo.themAlive[i]);
   const far = (s: Site) => mine.map((z) => hops(nav, z, nav.site[s])).sort((a, b) => a - b);
   const walk = (n: number) => (n === 0 ? "already there" : n === 1 ? "1 corridor" : `${n} corridors`);
   const past = theirCalls(g, !atk);
   return new Promise((resolve) => {
-    const pick = (c: MidCall) => { panel.remove(); resolve(c); };
+    const pick = (call: MidCall) => { panel.remove(); resolve({ call, use }); };
     const opt = (c: MidCall, title: string, sub: string) => h("button", { type: "button", class: "tac", onclick: () => pick(c) }, h("b", {}, title), h("span", {}, sub));
     const opts = atk
       ? (["A", "B"] as Site[]).map((s) => opt(s, `Hit ${s}`, `${aim === s ? "Keep going" : aim === other(s) ? "Switch" : "Group up and go"} · ${walk(far(s)[Math.min(2, mine.length - 1)])}`))
       : LEANS.map((l) => (l === "hold" ? opt(l, "Hold", "Keep your spots and react when they hit")
         : opt(l, `Rotate ${l}`, `${mine.filter((z) => nav.siteZone[l].includes(z)).length} there now · last man ${walk(far(l)[mine.length - 1])} away`)));
+    const sees = h("p", { class: "small" });
+    const drawSees = (who: number[]) => sees.replaceChildren(who.length ? h("b", {}, `You see ${seenText(nav, who.map((i) => op.choreo.them[i]))}.`) : h("b", {}, "You don't see anyone."),
+      who.length < up.length ? ` ${up.length - who.length} not spotted.` : " That's all of them.");
+    drawSees(seen);
+
+    // Abilities: what the team would throw is filled in. Attackers aim theirs at whichever site you hit.
+    const use: Use = ourTeamUse(op, atk ? aim ?? "A" : "hold");
+    const chip = (a: Ability) => {
+      const who = op.abil.us[a], el = h("button", { type: "button", class: "ab-chip" }) as HTMLButtonElement;
+      const on = () => use[a] !== undefined;
+      const aimed = !atk && (a === "smoke" || a === "trap");
+      const draw = () => {
+        el.classList.toggle("on", on()); el.setAttribute("aria-pressed", String(on()));
+        el.title = `${g.us[who[0]].name}${who.length > 1 ? ` (and ${who.length - 1} more)` : ""}. ${ABILITY[a][atk ? "atk" : "def"]}`;
+        el.replaceChildren(h("span", { html: abilityIcon(a) }), h("b", {}, aimed && on() ? `${ABILITY[a].name} ${use[a]}` : ABILITY[a].name),
+          h("small", {}, atk && a === "recon" ? (on() ? "used" : "look") : on() ? "throw" : "keep"));
+      };
+      el.addEventListener("click", () => {
+        if (atk && a === "recon") { use.recon = true; el.disabled = true; arena.sweep(); arena.show("all"); drawSees(up); }
+        else if (aimed) { const k = a as "smoke" | "trap"; if (use[k] === "A") use[k] = "B"; else if (use[k] === "B") delete use[k]; else use[k] = "A"; }
+        else if (on()) delete use[a];
+        else if (a === "flash") use.flash = true; else if (a === "recon") use.recon = true; else use.smoke = aim ?? "A";
+        draw();
+        hint.textContent = ABILITY[a][atk ? "atk" : "def"];
+      });
+      draw();
+      return el;
+    };
+    const mineNow = ABILITIES.filter((a) => op.abil.us[a].length && works(a, atk) && !(atk && a === "recon" && op.recon));
+    const hint = h("p", { class: "small muted ab-hint" }, lastBeforeReset(g) ? "Tap to change. Money resets after this round, so there's nothing to keep them for."
+      : `Tap to change. Each one you keep makes that player's next buy ${KEPT_VALUE} cheaper.`);
+    const kit = mineNow.length ? h("div", { class: "ab-row" }, h("div", { class: "row-label" }, "Abilities"), h("div", { class: "ab-chips" }, ...mineNow.map(chip)), hint) : null;
+
     const panel = h("div", { class: "late mid", tabindex: "-1", role: "group", "aria-label": "Mid-round call" },
       h("div", { class: "kicker" }, "Your call"),
       h("div", { class: "late-title" }, atk ? (aim ? `You're outside ${aim}. Where do you hit?` : "Where do you hit?") : "They're moving. Hold or rotate?"),
-      h("p", { class: "small" }, seen.length ? h("b", {}, `You see ${seenText(nav, seen.map((i) => op.choreo.them[i]))}.`) : h("b", {}, "You don't see anyone."),
-        left ? ` ${left} not spotted.` : " That's all of them."),
+      sees,
+      kit,
       h("div", { class: "tac-grid mid-opts" }, ...opts),
-      h("p", { class: "small muted" }, atk
-        ? "Every corridor you walk gives them time. Go where they aren't."
-        : "Rotate right and you're waiting for them. Rotate wrong and you're running back."),
       past.length ? h("p", { class: "small" }, h("b", {}, `${g.team.tag} so far: `), past.map(([x, n]) => `${CALL_DID[x]} ${n}×`).join(" · ")) : null);
     // Beside the map, so you can read it while you decide. Focus the panel, not a button: no option is the default.
     box.querySelector(".arena-side")!.prepend(panel);
@@ -620,7 +697,7 @@ function afterRound(stage: HTMLElement, g: Game, log: RoundLog): Promise<void> {
       h("td", { class: "r" }, m.kills ? `${m.kills}` : ""),
       h("td", { class: "r" }, `+${credits(m.after - m.before + m.spent)}`),
       h("td", { class: "r" }, h("b", {}, credits(m.after))),
-      h("td", { class: "small muted hide-sm" }, m.weapon || m.armor ? gear(m) : ""),
+      h("td", { class: "small muted hide-sm" }, m.weapon || m.armor || g.us[i].kept ? gear({ ...m, kept: g.us[i].kept }) : ""),
       h("td", {}, ultPips(g.us[i]))));
     const next = h("button", { class: "btn", type: "button", onclick: () => resolve() }, "Next round →");
     box.append(

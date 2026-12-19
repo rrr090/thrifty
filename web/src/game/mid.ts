@@ -2,6 +2,7 @@
 // players, and both captains make a call: attackers pick the site to hit, defenders hold or rotate.
 // What it's worth comes from the map: who can get to the site in time, along real corridors.
 // The enemy captain's calls come from solving this little hidden-information game for each map.
+import { ABILITIES, smartUse, works } from "./abilities"; // only used inside functions, so the two files can import each other
 import { hops, navOf, path, type Nav } from "./nav";
 import type { GameMap } from "./world";
 
@@ -38,26 +39,43 @@ export function defenderAt(nav: Nav, from: string, lean: Lean, t: number): strin
   return out[Math.max(0, reached - (t - PATIENCE))];
 }
 
-export interface Arrival { raw: number; home: number; late: number; atkTime: number; pincer: boolean; atkLate: number[]; defLate: number[] }
+/** Abilities thrown with the call. Attackers always use theirs on the site they hit. */
+export interface Use { flash?: boolean; smoke?: Site; trap?: Site; recon?: boolean }
+export interface Thrown { atk?: Use; def?: Use }
+/** What a flash is worth (in players), by how many defenders are there when the hit lands. It takes a crowd. */
+export const FLASH = [0, 0.1, 0.55, 0.65, 0.65, 0.65];
+/** How long defenders need to react to a hit on `site`, in corridors. A trap there saves one whatever you called; a recon saves one on either site, but only if you held. */
+export const reaction = (site: Site, lean: Lean, u?: Use) =>
+  (lean === "hold" ? REACT.hold - +(u?.trap === site || !!u?.recon) : REACT.wrong - +(u?.trap === site));
+
+export interface Arrival {
+  raw: number; home: number; late: number; atkTime: number; pincer: boolean; atkLate: number[]; defLate: number[];
+  heldUp: number; // defenders who had to wait behind the attackers' smoke
+}
 /** How much each living player counts for, 1 being the average of their team. */
 export interface Quality { atk: number[]; def: number[] }
 /** Who makes it: attackers (living, at `atk`) hit `site` while defenders (living, at `def`) made the call `lean`. */
-export function arrivals(nav: Nav, atk: string[], def: string[], site: Site, lean: Lean, slow = false, q?: Quality): Arrival {
+export function arrivals(nav: Nav, atk: string[], def: string[], site: Site, lean: Lean, slow = false, q?: Quality, u?: Thrown): Arrival {
   const target = nav.site[site];
-  const aArr = atk.map((z) => hops(nav, z, target));
+  const smoked = u?.def?.smoke === site ? 1 : 0; // a smoke on the way in costs everyone a corridor's worth of time
+  const aArr = atk.map((z) => hops(nav, z, target) + smoked);
   const tA = aArr.slice().sort((a, b) => a - b)[Math.min(2, atk.length - 1)] ?? 0; // the hit lands when the third attacker is there
   // Until someone steps on site, defenders only follow their captain's call.
   const seenAt = Math.min(...atk.map((z) => Math.min(...nav.siteZone[site].map((s) => hops(nav, z, s)))));
-  const knows = seenAt + (lean === "hold" ? REACT.hold : REACT.wrong);
-  const dArr = def.map((z) => (lean === site || (lean === "hold" && z === target) ? hops(nav, z, target)
-    : knows + hops(nav, defenderAt(nav, z, lean, knows), target)));
+  const knows = seenAt + smoked + reaction(site, lean, u?.def);
+  const outside = def.map((z) => !nav.siteZone[site].includes(z));
+  const dArr = def.map((z, i) => (lean === site || (lean === "hold" && z === target) ? hops(nav, z, target)
+    : knows + hops(nav, defenderAt(nav, z, lean, knows), target)) + (u?.atk?.smoke && outside[i] ? 1 : 0));
+  const home = dArr.filter((x) => x <= tA).length;
+  const blind = FLASH[home];
   const set = lean === "hold" ? def.filter((z) => nav.siteZone[site].includes(z)).length : 0;
   const doors = new Set(atk.map((z) => { const p = path(nav, z, target); return p.length > 1 ? p[p.length - 2] : p.length ? z : target; }));
   const pincer = doors.size > 1;
   const sum = (xs: number[], w?: number[]) => xs.reduce((s, x, i) => s + weight(x - tA) * (w?.[i] ?? 1), 0);
   return {
-    raw: sum(aArr, q?.atk) - sum(dArr, q?.def) - TUNE.set * set - TUNE.clock * tA + (pincer ? TUNE.pincer : 0) + (slow ? nav.patience : 0),
-    home: dArr.filter((x) => x <= tA).length, late: dArr.filter((x) => x > tA).length, atkTime: tA, pincer,
+    raw: sum(aArr, q?.atk) - sum(dArr, q?.def) - TUNE.set * set - TUNE.clock * tA + (pincer ? TUNE.pincer : 0) + (slow ? nav.patience : 0)
+      + (u?.atk?.flash ? blind : 0) - (u?.def?.flash ? blind : 0),
+    home, heldUp: u?.atk?.smoke ? outside.filter(Boolean).length : 0, late: dArr.filter((x) => x > tA).length, atkTime: tA, pincer,
     atkLate: aArr.map((x) => Math.max(0, x - tA)), defLate: dArr.map((x) => Math.max(0, x - tA)),
   };
 }
@@ -90,16 +108,29 @@ const softmax = (v: number[], t: number) => {
 
 const cache: Record<string, MidModel> = {};
 export function midModel(m: GameMap): MidModel {
-  return (cache[m.id] ??= solve(navOf(m)));
+  if (!cache[m.id]) {
+    // First without abilities, then a few rounds where both captains also spend theirs well: what you can throw
+    // changes which calls are good (a trap covers the site you leave), and the calls change what's worth throwing.
+    let mm = solve(navOf(m));
+    for (let i = 0; i < 4; i++) mm = solve(mm.nav, mm);
+    cache[m.id] = mm;
+  }
+  return cache[m.id];
 }
 
 /** Both captains respond to each other until the calls settle (a quantal-response equilibrium, by damped iteration). */
-function solve(nav: Nav): MidModel {
+function solve(nav: Nav, last?: MidModel): MidModel {
   const types: AtkType[] = [[0, "A", 1], [1, "B", 1], [2, "A", 0.5], [2, "B", 0.5], [3, "A", 1]]
     .map(([t, site, p]) => ({ t: t as number, site: site as Site, p: (p as number) / 4, spots: showSpots(nav, t as number, site as Site) }));
   const cells = types.flatMap((a) => nav.setups.map((setup, d) => ({
     a, d, w: a.p / 4, ak: atkKey(nav, a.spots, d), dk: defKey(nav, d, a.spots),
-    pay: SITES.map((s) => LEANS.map((l) => TUNE.perMan * arrivals(nav, a.spots, setup, s, l, a.t === 3).raw)),
+    plain: SITES.map((s) => LEANS.map((l) => TUNE.perMan * arrivals(nav, a.spots, setup, s, l, a.t === 3).raw)),
+    pay: SITES.map((s) => LEANS.map((l) => {
+      if (!last) return TUNE.perMan * arrivals(nav, a.spots, setup, s, l, a.t === 3).raw;
+      const v = { atkT: a.t, aim: a.site, setup: d };
+      const thrown = { atk: smartUse(last, { ...v, attack: true }, s, (x) => works(x, true)), def: smartUse(last, { ...v, attack: false }, l, (x) => ABILITIES.includes(x)) };
+      return TUNE.perMan * arrivals(nav, a.spots, setup, s, l, a.t === 3, undefined, thrown).raw;
+    })),
   })));
   const atk: Record<string, number[]> = {}, def: Record<string, number[]> = {};
   for (const c of cells) { atk[c.ak] = [0.5, 0.5]; def[c.dk] = [1 / 3, 1 / 3, 1 / 3]; }
@@ -117,20 +148,20 @@ function solve(nav: Nav): MidModel {
     };
     mix(atk, ev, aw); mix(def, dv, dw);
   }
-  const val = (c: (typeof cells)[number]) => {
+  const val = (c: (typeof cells)[number], what: "plain" | "pay") => {
     let v = 0;
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) v += atk[c.ak][i] * def[c.dk][j] * c.pay[i][j];
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) v += atk[c.ak][i] * def[c.dk][j] * c[what][i][j];
     return v;
   };
-  const center = cells.reduce((s, c) => s + c.w * val(c), 0);
+  const center = cells.reduce((s, c) => s + c.w * val(c, "plain"), 0), fair = cells.reduce((s, c) => s + c.w * val(c, "pay"), 0);
   const plans = [0, 1, 2, 3].map(() => [0, 0, 0, 0]);
-  for (const c of cells) plans[c.a.t][c.d] += (val(c) - center) * c.a.p * 4;
+  for (const c of cells) plans[c.a.t][c.d] += (val(c, "pay") - fair) * c.a.p * 4;
   return { nav, center, plans, atk, def };
 }
 
 /** The attackers' edge in log-odds. */
-export function midEdge(mm: MidModel, atk: string[], def: string[], site: Site, lean: Lean, slow = false, q?: Quality): Arrival & { edge: number } {
-  const a = arrivals(mm.nav, atk, def, site, lean, slow, q);
+export function midEdge(mm: MidModel, atk: string[], def: string[], site: Site, lean: Lean, slow = false, q?: Quality, u?: Thrown): Arrival & { edge: number } {
+  const a = arrivals(mm.nav, atk, def, site, lean, slow, q, u);
   return { ...a, edge: Math.max(-TUNE.cap, Math.min(TUNE.cap, TUNE.perMan * a.raw - mm.center)) };
 }
 

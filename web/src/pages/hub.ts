@@ -1,4 +1,5 @@
 // The game's front pages: title screen, Champions run, league, roles, how to play.
+import { ABILITY, abilityIcon, KEPT_VALUE, ROLE_ABILITY } from "../game/abilities";
 import { mapCard, opponentCard, proCard, teamBadge, teamPicker, token } from "../game/cards";
 import { mapSvg } from "../game/mapview";
 import { PASSIVES, ROLE_ULT, ROLES, ULT_TEXT } from "../game/roles";
@@ -180,10 +181,19 @@ export function rulesPage(main: HTMLElement) {
       h("ol", { class: "rules" },
         h("li", {}, h("b", {}, "Buy and plan. "), "The plan decides where your five go and what they can see. You decide who takes which spot: the first one in takes the duel, the last man usually keeps their gun, and on defense someone is often alone on a site."),
         h("li", {}, h("b", {}, "Move out. "), "You only see enemies within two corridors of your living players. If the teams meet on the way, there may be a duel, and first blood is worth a lot."),
-        h("li", {}, h("b", {}, "The mid-round call. "), "Attackers pick a site. Defenders hold or rotate. Both sides decide at the same time."),
+        h("li", {}, h("b", {}, "The mid-round call. "), "Attackers pick a site. Defenders hold or rotate. Both sides decide at the same time, and throw their abilities with the call."),
         h("li", {}, h("b", {}, "The hit. "), "The game counts who gets to the site in time along that map's corridors. Late defenders help less the later they are, and stronger players with better guns count for more."),
         h("li", {}, h("b", {}, "The late call. "), "If it's going wrong and some of your players are alive, you retake or save.")),
       h("p", {}, "Teams have mid-round habits. The scouting report tells you theirs, and the call screen counts what they've done so far. Good teams are harder to read, and they learn yours: make the same call three times out of four and they'll start to expect it.")),
+    h("section", { class: "block" }, h("h2", {}, "Abilities"),
+      h("p", {}, "Everyone who buys gets one ability, set by their role. On a save you only have one if you kept it."),
+      h("div", { class: "table-scroll" }, h("table", { class: "data" },
+        h("thead", {}, h("tr", {}, ...["", "On attack", "On defense"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, ...ROLES.map((r) => { const a = ROLE_ABILITY[r]; return h("tr", {}, h("th", {}, h("span", { class: "ab-name" }, h("span", { html: abilityIcon(a) }), `${ABILITY[a].name} (${r})`)), h("td", { class: "small" }, ABILITY[a].atk), h("td", { class: "small" }, ABILITY[a].def)); })))),
+      h("ul", { class: "rules" },
+        h("li", {}, "Your team fills in a simple plan: throw everything where the noise is. That's fine, but you can do better."),
+        h("li", {}, `What you don't throw carries over, even if its owner dies, and makes that player's next buy ${KEPT_VALUE} cheaper. You can throw one of each kind a round.`),
+        h("li", {}, "The odds on gear already count on abilities being used well. So the % you see after the call is how yours did next to theirs, compared with a normal round."))),
     h("section", { class: "block" }, h("h2", {}, "Plans by map"),
       h("p", {}, "How much each plan helps the attackers if both captains then make good mid-round calls, in round win chance. Orange is good for attackers, blue for defenders. The plan is only a nudge: a right or wrong mid-round call can move a round by 10 points or more."),
       mapTabs((id) => h("div", { class: "table-scroll" }, h("table", { class: "data swing" },

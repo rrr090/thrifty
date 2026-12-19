@@ -3,7 +3,7 @@
 // maybe a first duel. Then, after both captains' calls, attackers go for the site, defenders hold or
 // rotate along real corridors and react once the hit shows. A kill needs the two players to be in the
 // same zone or neighbouring ones, and the spike goes down only where an attacker stands on site.
-import { defenderAt, REACT, showSpots, type Lean, type Site } from "./mid";
+import { defenderAt, reaction, showSpots, type Lean, type Site, type Thrown } from "./mid";
 import { hops, near, path, type Nav } from "./nav";
 import type { Ev } from "./sim";
 
@@ -15,6 +15,8 @@ export interface Choreo {
   routes: { us: string[][]; them: string[][] };
   lean: Lean; from: string[]; knows: number; // the defenders' call, where they stood, and when they work out the real hit
   beat: number; alert: boolean; planted: boolean;
+  smoke: { us: boolean; them: boolean }; // this side has a smoke in its way into the site
+  waited: { us: number[]; them: number[] }; // who has already lost time to it
 }
 
 const pickW = (w: number[], u: number) => {
@@ -33,6 +35,7 @@ export function choreoInit(nav: Nav, usAttack: boolean, defT: number, site: Site
     usAlive: FIVE.map(() => true), themAlive: FIVE.map(() => true),
     usAttack, site, routes: { us: FIVE.map(() => []), them: FIVE.map(() => []) },
     lean: "hold", from: def.slice(), knows: 0, beat: 0, alert: false, planted: false,
+    smoke: { us: false, them: false }, waited: { us: [], them: [] },
   };
 }
 
@@ -83,13 +86,15 @@ export function choreoOpening(c: Choreo, nav: Nav, atkT: number, jobs: number[],
 }
 
 /** Both calls are in: attackers head for `site`, defenders follow `lean` until the real hit shows. */
-export function choreoCall(c: Choreo, nav: Nav, site: Site, lean: Lean) {
+export function choreoCall(c: Choreo, nav: Nav, site: Site, lean: Lean, thrown: Thrown = {}) {
   const atk = c.usAttack ? c.us : c.them, alive = c.usAttack ? c.usAlive : c.themAlive;
   c.site = site; c.lean = lean;
   c.from = (c.usAttack ? c.them : c.us).slice();
   c.routes[c.usAttack ? "us" : "them"] = atk.map((z) => path(nav, z, nav.site[site]));
   const entry = Math.min(...atk.filter((_, i) => alive[i]).map((z) => Math.min(...nav.siteZone[site].map((s) => hops(nav, z, s)))));
-  c.knows = lean === site ? 0 : entry + (lean === "hold" ? REACT.hold : REACT.wrong);
+  const slowed = thrown.def?.smoke === site;
+  c.knows = lean === site ? 0 : entry + (slowed ? 1 : 0) + reaction(site, lean, thrown.def);
+  c.smoke = c.usAttack ? { us: slowed, them: !!thrown.atk?.smoke } : { us: !!thrown.atk?.smoke, them: slowed };
   c.beat = 0; c.alert = lean === site;
 }
 
@@ -164,6 +169,12 @@ export function choreoRun(c: Choreo, nav: Nav, rng: () => number, s: SegmentIn):
     // Who heads where.
     if (c.beat > c.knows) c.alert = true;
     const late = s.converge || c.beat > 45;
+    // Nobody walks straight through a smoke: it costs them a beat at the door.
+    const smoked = (side: "us" | "them", i: number, next: string | undefined) => {
+      if (!c.smoke[side] || !next || !zone.includes(next) || zone.includes(pos(side)[i]) || c.waited[side].includes(i)) return false;
+      c.waited[side].push(i);
+      return true;
+    };
     for (const side of ["us", "them"] as const) {
       const isAtk = side === atkSide;
       const ps = pos(side), r = c.routes[side];
@@ -188,14 +199,14 @@ export function choreoRun(c: Choreo, nav: Nav, rng: () => number, s: SegmentIn):
         if (!isAtk && !c.alert) {
           // Following the call: hold, or go to the site it named (and drift back if nothing comes).
           const step = path(nav, ps[i], defenderAt(nav, c.from[i], c.lean, c.beat))[0];
-          if (step) ps[i] = step;
+          if (step && !smoked(side, i, step)) ps[i] = step;
           continue;
         }
         if (!r[i].length) {
           const onSite = zone.includes(ps[i]);
           if (late ? ps[i] !== target && !(onSite && rng() < 0.5) : !onSite) r[i] = path(nav, ps[i], target);
         }
-        if (r[i].length) ps[i] = r[i].shift()!;
+        if (r[i].length && !smoked(side, i, r[i][0])) ps[i] = r[i].shift()!;
       }
     }
     beats.push({ us: c.us.slice(), them: c.them.slice(), ev });
