@@ -3,7 +3,7 @@ import { proKey, type League } from "./league";
 import { deserialize, mulberry32, serialize, type Difficulty, type Game } from "./sim";
 import { MAPS, type Pro, type Team } from "./world";
 
-export type Mode = "circuit" | "quick" | "daily";
+export type Mode = "circuit" | "quick" | "daily" | "learn";
 export interface Run {
   team: string;          // the team you captain (id)
   roster: string[];      // pro keys: your five, after signings

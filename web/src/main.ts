@@ -14,7 +14,7 @@ import { circuitPage, hubPage, leaguePage, rolesPage, rulesPage } from "./pages/
 type Page = (main: HTMLElement, ...args: string[]) => void | Promise<void>;
 const routes: [RegExp, Page, string][] = [
   [/^$/, hubPage, ""],
-  [/^match\/(quick|circuit|daily|continue)$/, matchPage, ""],
+  [/^match\/(quick|circuit|daily|learn|continue)$/, matchPage, ""],
   [/^captain$/, (m) => matchPage(m, "quick"), ""],
   [/^circuit$/, circuitPage, "circuit"],
   [/^(?:roles|heroes)$/, rolesPage, "roles"],

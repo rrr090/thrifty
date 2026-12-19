@@ -9,6 +9,7 @@ import { aimedAt, LEANS, other, spotted, type Habit, type Lean, type Site, type 
 import { ABILITIES, ABILITY, abilityIcon, KEPT_VALUE, ROLE_ABILITY, works, type Ability } from "../game/abilities";
 import { hops, navOf, spot, type Nav } from "../game/nav";
 import { slotsOf, zoneName } from "../game/jobs";
+import { buyTip, callTip, debrief, finishGuide, guideDone, LATE_TIP, LESSON, restartGuide, type Tip } from "../game/guide";
 import { Arena, mapSvg, weaponSvg } from "../game/mapview";
 import {
   clearMatch, dailyNumber, dailySetup, loadMatch, loadProgress, recordResult, rosterOf, saveMatch, sign,
@@ -48,10 +49,37 @@ export async function matchPage(main: HTMLElement, mode = "quick") {
     run(root, { mode: s.mode, g: s.g, chances: s.chances, date: s.date }, league);
   } else if (mode === "daily") dailyIntro(root, league);
   else if (mode === "circuit") circuitIntro(root, league);
+  else if (mode === "learn") learn(root, league);
   else quickSetup(root, league);
 }
 
 // ---------- before the map ----------
+
+/** The guided match: a decent team against the weakest one, attacking first on the simplest map. */
+function learn(root: HTMLElement, league: League, sure = false) {
+  const saved = loadMatch();
+  if (saved && !sure) {
+    // There's one save slot, so don't throw away a map without asking.
+    root.replaceChildren(h("div", { class: "block" }, h("h2", {}, "You have a map in progress"),
+      h("p", {}, `${saved.g.score[0]}–${saved.g.score[1]} vs ${saved.g.team.name}. Starting the guided match replaces it.`),
+      h("div", { class: "cta" }, h("a", { class: "btn", href: "#/match/continue" }, "Continue that map"),
+        h("button", { class: "btn ghost", type: "button", onclick: () => learn(root, league, true) }, "Start the guide"))));
+    return;
+  }
+  restartGuide();
+  const ranked = league.teams.slice().sort((a, b) => b.rating - a.rating);
+  const us = ranked[Math.floor(ranked.length / 4)], them = ranked[ranked.length - 1];
+  const g = newGame({ difficulty: 0, us: us.players, usTeam: us, team: { ...them, difficulty: 0 }, map: "kiln", attackFirst: true });
+  run(root, { mode: "learn", g, chances: [] }, league);
+}
+
+/** The round of the guide we're in; a normal match has everything. */
+const lessonOf = (ctx: Ctx) => (ctx.mode === "learn" && !guideDone() ? ctx.g.round : Infinity);
+function coachCard(tip: Tip, skip?: () => void): HTMLElement {
+  return h("div", { class: "coach", role: "note" },
+    h("div", {}, h("div", { class: "kicker" }, tip.step ?? "Guide"), h("b", { class: "coach-t" }, tip.title), h("p", {}, tip.text)),
+    skip ? h("button", { type: "button", class: "btn ghost sm", onclick: skip }, "Skip the guide") : null);
+}
 
 function seg(opts: string[], get: () => number, set: (i: number) => void) {
   const el = h("div", { class: "seg", role: "radiogroup" });
@@ -216,15 +244,17 @@ async function run(root: HTMLElement, ctx: Ctx, league: League) {
       const b = await brief(g, engine);
       chances.push(b.chance);
       drawBoard(b);
-      const orders = await buyPhase(stage, g, b, book, () => drawBoard(b));
+      const orders = await buyPhase(stage, g, b, book, () => drawBoard(b), () => lessonOf(ctx));
       const op = openRound(g, engine, b, orders.kits, orders);
-      const log = await playRound(stage, g, engine, op);
+      const lesson = lessonOf(ctx);
+      const log = await playRound(stage, g, engine, op, lesson);
       drawBoard(null);
-      if (!g.over) await afterRound(stage, g, log);
+      if (!g.over) await afterRound(stage, g, log, lesson !== Infinity ? debrief(log) : null);
     }
     drawBoard(null);
     const share = shareText(ctx, g);
-    if (ctx.mode === "daily" && !firstRun) clearMatch(); else recordResult(ctx.mode, g, ctx.date, share);
+    if (ctx.mode === "learn") finishGuide();
+    if (ctx.mode === "learn" || (ctx.mode === "daily" && !firstRun)) clearMatch(); else recordResult(ctx.mode, g, ctx.date, share);
     endScreen(stage, ctx, league, share, firstRun);
   };
   loop().catch((e) => stage.replaceChildren(h("div", { class: "block" }, h("h2", {}, "Something went wrong"), h("p", { class: "muted" }, String(e)))));
@@ -264,7 +294,7 @@ interface BuyOut { kits: Kit[]; tactic: number; ults: number[]; aim: Site; jobs:
 /** Job changes the captain made, by plan, kept for the rest of the map. */
 type JobBook = Record<string, number[]>;
 
-function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redrawBoard: () => void): Promise<BuyOut> {
+function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redrawBoard: () => void, lessonNow: () => number): Promise<BuyOut> {
   return new Promise((resolve) => {
     const ph = phase(g);
     const atk = usAttacking(g);
@@ -280,6 +310,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
     const usA = g.usFirstAttack;
 
     const draw = () => {
+      const lesson = lessonNow(), has = (l: number) => lesson >= l; // the guide hides what it hasn't got to yet
       const plan = makePlan(g.us, kits);
       const gr = b.adv ? grade(b, usA, plan.L) : null;
       const revealed = [...ults].some((i) => ROLE_ULT[g.us[i].role].kind === "reveal");
@@ -330,6 +361,8 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
         h("div", {}, h("span", { class: "muted small" }, "Team loadout"), h("b", {}, k(plan.L))),
         h("div", {}, h("span", { class: "muted small" }, "Left in the bank"), h("b", {}, k(plan.left.reduce((s, x) => s + x, 0)))),
         gr ? h("div", {}, h("span", { class: "muted small" }, "Counts as"), h("b", {}, teamBuyName(gr.buy))) : null);
+      const tip = lesson === Infinity ? null : buyTip(g.round, atk, g.log.length ? g.log[g.log.length - 1].won : null, gr ? teamBuyName(gr.best) : null);
+      const coach = tip && coachCard(tip, lesson < LESSON.done ? () => { finishGuide(); draw(); } : undefined);
 
       const read = b.read;
       const t = g.team;
@@ -370,24 +403,26 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
 
       const lock = h("button", { class: "btn lock", type: "button", disabled: plan.ok ? undefined : true, onclick: () => resolve({ kits, tactic, ults: [...ults], aim: aimNow(), jobs: jobsNow() }) },
         plan.ok ? "Lock in" : plan.why);
-      stage.replaceChildren(h("div", { class: "buy" }, h("div", { class: "buy-main" }, squad, h("div", { class: "block planner" }, tactics, lineup)), h("div", { class: "buy-side" }, calls, summary, drops, lock, enemy, timeout, analyst)));
+      stage.replaceChildren(h("div", { class: "buy" }, coach,
+        h("div", { class: `buy-main${has(LESSON.buy) ? "" : " plan-first"}` }, squad, h("div", { class: `block planner${has(LESSON.jobs) ? "" : " solo"}` }, tactics, has(LESSON.jobs) ? lineup : null)),
+        h("div", { class: "buy-side" }, calls, has(LESSON.buy) ? summary : null, drops, lock, has(LESSON.buy) ? enemy : null, has(LESSON.extras) ? timeout : null, has(LESSON.extras) ? analyst : null)));
     };
 
     const playerCard = (p: Player, i: number, plan: ReturnType<typeof makePlan>) => {
       const ult = ROLE_ULT[p.role];
-      const ready = ultReady(p);
+      const ready = ultReady(p), lesson = lessonNow();
       const card = h("div", { class: `pcard${ults.has(i) ? " ulting" : ""}`, style: { "--hc": g.usTeam.color } as any },
         h("div", { class: "pc-top" }, token(p.role, g.usTeam.color, "face lg"),
           h("div", { class: "pc-id" }, h("b", {}, p.name), h("span", { class: "hc-role small" }, roleIcon(p.role), p.role),
             h("span", { class: "chip trait", title: PASSIVES[p.passive].text }, PASSIVES[p.passive].label))),
         h("div", { class: "pc-bank" }, h("span", { class: "coin" }), credits(p.bank)),
-        h("div", { class: "small muted pc-kept" }, p.weapon || p.armor || p.kept ? `Kept: ${gear(p)}` : "Nothing kept"),
-        (() => {
+        lesson < LESSON.buy ? null : h("div", { class: "small muted pc-kept" }, p.weapon || p.armor || (p.kept && lesson >= LESSON.abilities) ? `Kept: ${gear(lesson >= LESSON.abilities ? p : { ...p, kept: false })}` : "Nothing kept"),
+        lesson < LESSON.abilities ? null : (() => {
           const a = ROLE_ABILITY[p.role], has = carries(p, kits[i]);
           return h("div", { class: `pc-ab${has ? "" : " no"}`, title: ABILITY[a][atk ? "atk" : "def"] },
             h("span", { html: abilityIcon(a) }), has ? `${ABILITY[a].name}${p.kept ? ` · ${KEPT_VALUE} off` : ""}` : `No ${ABILITY[a].name.toLowerCase()} on a save`);
         })(),
-        h("div", { class: "pc-ult" }, ultPips(p),
+        lesson < LESSON.extras ? null : h("div", { class: "pc-ult" }, ultPips(p),
           h("button", { type: "button", class: `ultbtn${ults.has(i) ? " on" : ""}`, disabled: ready ? undefined : true,
             title: `${ult.name}: ${ULT_TEXT[ult.kind]}`, "aria-pressed": String(ults.has(i)),
             onclick: () => { if (ults.has(i)) ults.delete(i); else ults.add(i); draw(); } },
@@ -411,7 +446,7 @@ function buyPhase(stage: HTMLElement, g: Game, b: Briefing, book: JobBook, redra
       }
       const got = plan.drops.filter((d) => d.to === i).map((d) => g.us[d.from].name);
       const gave = plan.drops.filter((d) => d.from === i).map((d) => g.us[d.to].name);
-      card.append(h("div", { class: "small pc-after" },
+      if (lesson >= LESSON.buy) card.append(h("div", { class: "small pc-after" },
         `${credits(plan.left[i])} left`,
         got.length ? h("span", { class: "gold" }, ` · drop from ${got.join(", ")}`) : null,
         gave.length ? h("span", { class: "muted" }, ` · drops for ${gave.join(", ")}`) : null,
@@ -430,7 +465,7 @@ const STEP = 380;
 const SPEEDS = [1, 1.5, 2];
 let speed = (() => { try { const s = Number(localStorage.getItem("thrifty.speed")); return SPEEDS.includes(s) ? s : 1; } catch { return 1; } })();
 
-async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Opening): Promise<RoundLog> {
+async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Opening, lesson: number): Promise<RoundLog> {
   let fast = reduceMotion();
   const wait = (ms: number) => new Promise((r) => setTimeout(r, fast ? 0 : ms / speed));
   const arena = new Arena(g, op);
@@ -504,7 +539,7 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   // The mid-round call.
   const standing = (zs: string[], alive: boolean[]) => zs.filter((_, i) => alive[i]);
   const ours = standing(op.choreo.us, op.choreo.usAlive), theirs = standing(op.choreo.them, op.choreo.themAlive);
-  const mid = await midCall(box, g, op, arena);
+  const mid = await midCall(box, g, op, arena, lesson);
   fast = reduceMotion();
   const pd = resolveCall(g, engine, op, mid.call, mid.use);
   arena.abilities(true, atk, atk ? { ...pd.thrown.us, recon: undefined } : pd.thrown.us, theirs, pd.site);
@@ -525,7 +560,7 @@ async function playRound(stage: HTMLElement, g: Game, engine: Engine, op: Openin
   let decision: "retake" | "save" | null = null;
   if (pd.call) {
     fast = reduceMotion();
-    decision = await lateCall(box, g, pd);
+    decision = await lateCall(box, g, pd, lesson !== Infinity && !g.log.some((r) => r.call));
     note(decision === "retake" ? "You go for it…" : "You call the save. Run!", "gold");
   } else if (pd.aiCall) {
     const a = pd.aiCall;
@@ -592,7 +627,7 @@ function seenText(nav: Nav, zones: string[]): string {
   return Object.entries(n).sort().map(([k, v]) => `${v} ${k}`).join(", ");
 }
 
-function midCall(box: HTMLElement, g: Game, op: Opening, arena: Arena): Promise<{ call: MidCall; use: Use }> {
+function midCall(box: HTMLElement, g: Game, op: Opening, arena: Arena, lesson: number): Promise<{ call: MidCall; use: Use }> {
   const nav = arena.nav;
   const atk = op.usAttack;
   const aim = aimedAt(op.usTactic, op.aim);
@@ -609,6 +644,7 @@ function midCall(box: HTMLElement, g: Game, op: Opening, arena: Arena): Promise<
       ? (["A", "B"] as Site[]).map((s) => opt(s, `Hit ${s}`, `${aim === s ? "Keep going" : aim === other(s) ? "Switch" : "Group up and go"} · ${walk(far(s)[Math.min(2, mine.length - 1)])}`))
       : LEANS.map((l) => (l === "hold" ? opt(l, "Hold", "Keep your spots and react when they hit")
         : opt(l, `Rotate ${l}`, `${mine.filter((z) => nav.siteZone[l].includes(z)).length} there now · last man ${walk(far(l)[mine.length - 1])} away`)));
+    const tip = lesson === Infinity ? null : callTip(g.round, atk);
     const sees = h("p", { class: "small" });
     const drawSees = (who: number[]) => sees.replaceChildren(who.length ? h("b", {}, `You see ${seenText(nav, who.map((i) => op.choreo.them[i]))}.`) : h("b", {}, "You don't see anyone."),
       who.length < up.length ? ` ${up.length - who.length} not spotted.` : " That's all of them.");
@@ -640,11 +676,12 @@ function midCall(box: HTMLElement, g: Game, op: Opening, arena: Arena): Promise<
     const mineNow = ABILITIES.filter((a) => op.abil.us[a].length && works(a, atk) && !(atk && a === "recon" && op.recon));
     const hint = h("p", { class: "small muted ab-hint" }, lastBeforeReset(g) ? "Tap to change. Money resets after this round, so there's nothing to keep them for."
       : `Tap to change. Each one you keep makes that player's next buy ${KEPT_VALUE} cheaper.`);
-    const kit = mineNow.length ? h("div", { class: "ab-row" }, h("div", { class: "row-label" }, "Abilities"), h("div", { class: "ab-chips" }, ...mineNow.map(chip)), hint) : null;
+    const kit = mineNow.length && lesson >= LESSON.abilities ? h("div", { class: "ab-row" }, h("div", { class: "row-label" }, "Abilities"), h("div", { class: "ab-chips" }, ...mineNow.map(chip)), hint) : null;
 
     const panel = h("div", { class: "late mid", tabindex: "-1", role: "group", "aria-label": "Mid-round call" },
       h("div", { class: "kicker" }, "Your call"),
       h("div", { class: "late-title" }, atk ? (aim ? `You're outside ${aim}. Where do you hit?` : "Where do you hit?") : "They're moving. Hold or rotate?"),
+      tip ? h("p", { class: "small coach-line" }, tip) : null,
       sees,
       kit,
       h("div", { class: "tac-grid mid-opts" }, ...opts),
@@ -659,7 +696,7 @@ function buyLabel(pd: Opening) {
   return pd.grade ? teamBuyName(pd.grade.buy) : pd.phase === "ot" ? "Overtime buy" : "Buy";
 }
 
-function lateCall(box: HTMLElement, g: Game, pd: Pending): Promise<"retake" | "save"> {
+function lateCall(box: HTMLElement, g: Game, pd: Pending, first: boolean): Promise<"retake" | "save"> {
   const c = pd.call!;
   const idx = [0, 1, 2, 3, 4].filter((i) => pd.usAlive[i]);
   const gun = (i: number) => WEAPONS[heldWeapon(g.us[i], pd.plan.kits[i])];
@@ -679,6 +716,7 @@ function lateCall(box: HTMLElement, g: Game, pd: Pending): Promise<"retake" | "s
     const panel = h("div", { class: "late mid", tabindex: "-1", role: "group", "aria-label": "Late call" },
       h("div", { class: "kicker" }, "Your call"),
       h("div", { class: "late-title" }, `${c.alive}v${c.vs}. ${what}.`),
+      first ? h("p", { class: "small coach-line" }, LATE_TIP) : null,
       why ? h("p", { class: "small" }, `${why[0].toUpperCase()}${why.slice(1)}.`) : null,
       h("div", { class: "tac-grid mid-opts" },
         opt("retake", `${go} · ${pct(c.r)} to win`, "If it fails, everyone left dies and loses their gun."),
@@ -689,7 +727,7 @@ function lateCall(box: HTMLElement, g: Game, pd: Pending): Promise<"retake" | "s
   });
 }
 
-function afterRound(stage: HTMLElement, g: Game, log: RoundLog): Promise<void> {
+function afterRound(stage: HTMLElement, g: Game, log: RoundLog, lesson: string | null): Promise<void> {
   return new Promise((resolve) => {
     const box = stage.querySelector(".round") as HTMLElement;
     const rows = log.money.map((m, i) => h("tr", {},
@@ -700,6 +738,7 @@ function afterRound(stage: HTMLElement, g: Game, log: RoundLog): Promise<void> {
       h("td", { class: "small muted hide-sm" }, m.weapon || m.armor || g.us[i].kept ? gear({ ...m, kept: g.us[i].kept }) : ""),
       h("td", {}, ultPips(g.us[i]))));
     const next = h("button", { class: "btn", type: "button", onclick: () => resolve() }, "Next round →");
+    if (lesson) box.append(h("p", { class: "coach-line after" }, lesson));
     box.append(
       h("div", { class: "table-scroll" }, h("table", { class: "data money-table" },
         h("thead", {}, h("tr", {}, h("th", {}, "Player"), h("th", { class: "r" }, "Kills"), h("th", { class: "r" }, "Earned"), h("th", { class: "r" }, "Bank"), h("th", { class: "hide-sm" }, "Kept"), h("th", {}, "Ult"))),
@@ -782,6 +821,7 @@ function endScreen(stage: HTMLElement, ctx: Ctx, league: League, share: string, 
         ctx.mode === "circuit"
           ? (won && run && !champion ? h("button", { class: "btn", type: "button", onclick: again }, `Next: ${STAGES[run.stage]} vs ${league.byId[run.opponents[run.stage]].name} →`)
             : !won ? h("button", { class: "btn", type: "button", onclick: again }, "Try again") : null)
+          : ctx.mode === "learn" ? h("a", { class: "btn", href: "#/match/circuit" }, "Start a Champions run")
           : h("button", { class: "btn", type: "button", onclick: again }, ctx.mode === "daily" ? "Play it again" : "Play again"),
         h("a", { class: "btn ghost", href: ctx.mode === "circuit" ? "#/circuit" : "#/" }, ctx.mode === "circuit" ? "Circuit" : "Main menu"))),
     h("details", { class: "nerd block" }, h("summary", {}, "Every round"),

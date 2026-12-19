@@ -2,6 +2,7 @@
 import { ABILITY, abilityIcon, KEPT_VALUE, ROLE_ABILITY } from "../game/abilities";
 import { mapCard, opponentCard, proCard, teamBadge, teamPicker, token } from "../game/cards";
 import { mapSvg } from "../game/mapview";
+import { guideDone } from "../game/guide";
 import { PASSIVES, ROLE_ULT, ROLES, ULT_TEXT } from "../game/roles";
 import { loadLeague } from "../game/league";
 import { dailyNumber, dailySetup, loadMatch, loadProgress, resetProgress, rosterOf, STAGES, today } from "../game/progress";
@@ -20,6 +21,9 @@ export async function hubPage(main: HTMLElement) {
   const runTeam = run ? league.byId[run.team] : null;
   const next = run && run.stage < run.opponents.length ? league.byId[run.opponents[run.stage]] : null;
 
+  // Never played: the guided match comes first.
+  const fresh = !guideDone() && !run && !saved && !prog.record.w && !prog.record.l;
+
   main.append(
     h("section", { class: "title" },
       h("div", { class: "title-map", html: mapSvg(MAP.kiln) }),
@@ -29,8 +33,10 @@ export async function hubPage(main: HTMLElement) {
         h("p", { class: "big-line" }, `Take any of ${league.teams.length} real VCT 2026 teams through a full map. Every round you decide who buys what, which site to hit, when to pop ults, and whether to throw it all into a retake. Players are rated from their real 2026 stats, and the other captain buys like a solved game built from thousands of pro rounds.`),
         h("div", { class: "cta" },
           saved ? link("#/match/continue", `Continue: ${saved.g.score[0]}–${saved.g.score[1]} vs ${saved.g.team.name}`, "btn") : null,
-          link("#/match/circuit", next ? `Champions run: ${STAGES[run!.stage]}` : "Start a Champions run", saved ? "btn ghost" : "btn"),
-          link("#/match/quick", "Quick map", "btn ghost")))),
+          fresh ? link("#/match/learn", "Play your first match", "btn") : null,
+          link("#/match/circuit", next ? `Champions run: ${STAGES[run!.stage]}` : "Start a Champions run", saved || fresh ? "btn ghost" : "btn"),
+          link("#/match/quick", "Quick map", "btn ghost")),
+        fresh ? h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "New here? The first match teaches you one thing per round.") : null)),
     h("div", { class: "modes" },
       h("a", { class: "mode", href: run && !next ? "#/circuit" : "#/match/circuit" },
         h("div", { class: "mode-k" }, "Champions run"),
@@ -56,7 +62,7 @@ export async function hubPage(main: HTMLElement) {
         h("div", {}, h("b", {}, "Buy"), h("p", { class: "small muted" }, "Each player has their own bank. Buy rifles, force with SMGs, or save. Rich teammates can drop guns for poor ones.")),
         h("div", {}, h("b", {}, "Call the plan"), h("p", { class: "small muted" }, "Hit A, hit B, split, or play slow. On defense: stack a site, spread out, or push mid. Guess their plan and you get the edge.")),
         h("div", {}, h("b", {}, "Watch and react"), h("p", { class: "small muted" }, "Watch the round play out on the map. If it goes wrong, you decide: retake or save the guns."))),
-      h("p", { class: "small muted", style: { margin: "12px 0 0" } }, link("#/rules", "Full rules"), " · ", link("#/league", "All teams and players"), " · ", link("#/roles", "Roles"))),
+      h("p", { class: "small muted", style: { margin: "12px 0 0" } }, link("#/match/learn", "Guided match"), " · ", link("#/rules", "Full rules"), " · ", link("#/league", "All teams and players"), " · ", link("#/roles", "Roles"))),
     h("section", { class: "block lab-teaser" },
       h("div", {}, h("div", { class: "kicker" }, "The Lab"),
         h("p", { style: { margin: 0 } }, "The game runs on a real model of the Valorant economy, solved from VCT pro rounds 2021–2026. Curious how pros actually buy? The Lab has the data.")),
@@ -164,6 +170,7 @@ export function rulesPage(main: HTMLElement) {
   main.append(
     h("div", { class: "kicker" }, "How to play"),
     h("h1", {}, "The rules"),
+    h("p", { class: "big-line" }, "Easier to learn by playing: ", link("#/match/learn", "the guided match"), " adds one thing per round."),
     h("section", { class: "block" }, h("h2", {}, "Winning"),
       h("p", {}, "First to 13 rounds. At 12–12 you go to overtime: everyone gets 5,000 each round and you have to win by two. Sides swap after round 12, and money resets for the second pistol round.")),
     h("section", { class: "block" }, h("h2", {}, "Players"),
